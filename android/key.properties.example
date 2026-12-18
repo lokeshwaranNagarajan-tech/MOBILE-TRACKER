@@ -1,0 +1,5 @@
+# Copy to android/key.properties (gitignored) and generate release-keystore.jks with keytool
+storePassword=CHANGE_ME_STORE_PASSWORD
+keyPassword=CHANGE_ME_KEY_PASSWORD
+keyAlias=recovery_sentinel_key
+storeFile=release-keystore.jks

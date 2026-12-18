@@ -1,0 +1,2 @@
+[functions.send-photo-alert]
+verify_jwt = false

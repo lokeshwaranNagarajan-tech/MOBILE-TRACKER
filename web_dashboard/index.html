@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recovery Sentinel — Secure Web Tracking Dashboard</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <style>
+    :root {
+      --bg: #060911;
+      --surface: #0d1424;
+      --surface-2: #080e1b;
+      --border: rgba(0, 229, 255, 0.2);
+      --border-soft: rgba(255, 255, 255, 0.08);
+      --cyan: #00e5ff;
+      --green: #00e676;
+      --amber: #ffab40;
+      --red: #ff5252;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top, #0c1730 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Auth View */
+    .auth-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .auth-card {
+      width: 100%;
+      max-width: 430px;
+      background: rgba(13, 20, 36, 0.94);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      color: var(--cyan);
+      background: rgba(0, 229, 255, 0.1);
+      border: 1px solid rgba(0, 229, 255, 0.25);
+      padding: 5px 10px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+
+    .auth-card h1 {
+      font-size: 22px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+
+    .auth-card p {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+      margin-bottom: 20px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    input[type="email"],
+    input[type="text"],
+    select {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border-soft);
+      color: var(--text);
+      border-radius: 11px;
+      padding: 12px 14px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--cyan);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: none;
+      border-radius: 11px;
+      padding: 11px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn-primary {
+      width: 100%;
+      background: var(--cyan);
+      color: #03111c;
+      margin-top: 14px;
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--cyan);
+      border: 1px solid var(--border);
+    }
+
+    .btn-danger {
+      background: rgba(255, 82, 82, 0.14);
+      color: #ff8a80;
+      border: 1px solid rgba(255, 82, 82, 0.35);
+    }
+
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 11.5px;
+      border-radius: 8px;
+    }
+
+    .status-banner {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      line-height: 1.4;
+    }
+
+    .status-error {
+      background: rgba(255, 82, 82, 0.12);
+      border: 1px solid rgba(255, 82, 82, 0.4);
+      color: #ff8a80;
+    }
+
+    .status-ok {
+      background: rgba(0, 230, 118, 0.12);
+      border: 1px solid rgba(0, 230, 118, 0.35);
+      color: var(--green);
+    }
+
+    /* Dashboard Layout */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 500;
+      background: rgba(8, 14, 27, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-soft);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .topbar-title {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.8px;
+    }
+
+    .topbar-email {
+      font-size: 12px;
+      color: var(--cyan);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      padding: 7px 11px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .main-container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      gap: 18px;
+    }
+
+    @media (max-width: 960px) {
+      .main-container {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 18px;
+      padding: 16px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: 0.8px;
+      color: var(--cyan);
+      text-transform: uppercase;
+    }
+
+    .device-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .device-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border-soft);
+      border-radius: 14px;
+      padding: 12px;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .device-card.active {
+      border-color: var(--cyan);
+      background: rgba(0, 229, 255, 0.06);
+    }
+
+    .device-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .device-model {
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .pill {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.4px;
+    }
+
+    .pill-green {
+      background: rgba(0, 230, 118, 0.14);
+      color: var(--green);
+      border: 1px solid rgba(0, 230, 118, 0.35);
+    }
+
+    .pill-cyan {
+      background: rgba(0, 229, 255, 0.14);
+      color: var(--cyan);
+      border: 1px solid rgba(0, 229, 255, 0.35);
+    }
+
+    .pill-amber {
+      background: rgba(255, 171, 64, 0.14);
+      color: var(--amber);
+      border: 1px solid rgba(255, 171, 64, 0.35);
+    }
+
+    .pill-red {
+      background: rgba(255, 82, 82, 0.14);
+      color: #ff8a80;
+      border: 1px solid rgba(255, 82, 82, 0.35);
+    }
+
+    .mono-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      color: #cbd5e1;
+      background: rgba(255, 255, 255, 0.03);
+      padding: 6px 8px;
+      border-radius: 8px;
+      margin: 6px 0;
+      word-break: break-all;
+    }
+
+    .device-meta {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    #map {
+      width: 100%;
+      height: 360px;
+      border-radius: 14px;
+      border: 1px solid var(--border-soft);
+      background: #070b14;
+    }
+
+    .map-meta {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .events-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 440px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .event-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .event-row-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .event-time {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .event-details {
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+
+    .maps-link {
+      color: var(--cyan);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .maps-link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <!-- LOGIN VIEW -->
+  <section id="auth-section" class="auth-wrap">
+    <div class="auth-card">
+      <div class="brand-badge">RECOVERY SENTINEL • ZERO-LEAK RLS</div>
+      <h1>Secure Device Tracker</h1>
+      <p>Sign in with your registered Google Email and 6-digit OTP to view only your bound devices and live GPS history.</p>
+
+      <div id="step-email">
+        <label class="field-label" for="login-email">Registered Google Email</label>
+        <input id="login-email" type="email" placeholder="you@gmail.com" autocomplete="email" />
+        <button id="btn-send-otp" class="btn btn-primary" onclick="sendOtp()">Send 6-Digit OTP</button>
+      </div>
+
+      <div id="step-otp" class="hidden">
+        <label class="field-label" for="login-otp">6-Digit Email OTP</label>
+        <input id="login-otp" type="text" inputmode="numeric" maxlength="6" placeholder="123456" />
+        <button id="btn-verify-otp" class="btn btn-primary" onclick="verifyOtp()">Verify OTP &amp; Open Dashboard</button>
+        <button class="btn btn-outline" style="width:100%;margin-top:8px;" onclick="resetOtpFlow()">Use Another Email</button>
+      </div>
+
+      <div id="auth-status" class="status-banner hidden"></div>
+    </div>
+  </section>
+
+  <!-- DASHBOARD VIEW -->
+  <section id="dashboard-section" class="hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div>
+          <div class="topbar-title">RECOVERY SENTINEL</div>
+          <div id="user-email-label" class="topbar-email"></div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <label class="toggle-pill">
+          <input id="auto-refresh-toggle" type="checkbox" checked onchange="toggleAutoRefresh()" />
+          Auto-refresh (15s)
+        </label>
+        <button class="btn btn-outline btn-sm" onclick="refreshAll()">Refresh Now</button>
+        <button class="btn btn-danger btn-sm" onclick="signOut()">Sign Out</button>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <!-- LEFT: BOUND DEVICES -->
+      <aside class="card">
+        <div class="card-header">
+          <span class="card-title">Bound Devices</span>
+          <span id="device-count-pill" class="pill pill-cyan">0</span>
+        </div>
+
+        <label class="field-label" for="device-select">Select Device</label>
+        <select id="device-select" onchange="onDeviceDropdownChange()"></select>
+
+        <div id="device-cards" class="device-list"></div>
+      </aside>
+
+      <!-- RIGHT: LIVE MAP + EVENTS -->
+      <div class="right-col">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Latest GPS Location</span>
+            <span id="latest-tag-pill" class="pill pill-cyan">WAITING</span>
+          </div>
+          <div id="map"></div>
+          <div class="map-meta">
+            <span id="latest-coords-text">Select a device to inspect its latest GPS coordinates.</span>
+            <a id="latest-maps-link" class="maps-link hidden" target="_blank" rel="noopener noreferrer">Open in Google Maps &rarr;</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Event &amp; Location History</span>
+            <span id="events-count-pill" class="pill pill-green">0 EVENTS</span>
+          </div>
+          <div id="events-list" class="events-list"></div>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script>
+    const SUPABASE_URL = "https://trckepqllgfzirlwmudc.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_rJXN_29vWYD0DA6cA5ed1g_YHnAUxRV";
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let currentSession = null;
+    let boundDevices = [];
+    let selectedDeviceId = null;
+    const revealedIds = new Set();
+    let map = null;
+    let marker = null;
+    let autoRefreshTimer = null;
+    let pendingEmail = "";
+
+    function showAuthStatus(msg, isError) {
+      const el = document.getElementById("auth-status");
+      el.textContent = msg;
+      el.className = "status-banner " + (isError ? "status-error" : "status-ok");
+      el.classList.remove("hidden");
+    }
+
+    function hideAuthStatus() {
+      document.getElementById("auth-status").classList.add("hidden");
+    }
+
+    function maskDeviceId(id) {
+      if (!id) return "Unknown";
+      if (id.length <= 8) return "••••••••";
+      const prefix = id.startsWith("WD-") ? "WD-" : id.slice(0, 3);
+      return prefix + "•••••••" + id.slice(-4);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function tagClass(tag) {
+      const upper = String(tag || "").toUpperCase();
+      if (upper.includes("POWER_OFF") || upper.includes("SIM_CHANGE")) return "pill-red";
+      if (upper.includes("STOP")) return "pill-amber";
+      if (upper.includes("HEARTBEAT") || upper.includes("POWER_ON")) return "pill-green";
+      return "pill-cyan";
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "Unknown time";
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString();
+    }
+
+    async function sendOtp() {
+      hideAuthStatus();
+      const email = document.getElementById("login-email").value.trim().toLowerCase();
+      if (!email || !email.includes("@")) {
+        showAuthStatus("Enter a valid registered Google email address.", true);
+        return;
+      }
+      const btn = document.getElementById("btn-send-otp");
+      btn.disabled = true;
+      btn.textContent = "Sending OTP...";
+      try {
+        const { error } = await sb.auth.signInWithOtp({ email });
+        if (error) {
+          showAuthStatus(error.message || "Failed to send OTP.", true);
+          return;
+        }
+        pendingEmail = email;
+        document.getElementById("step-email").classList.add("hidden");
+        document.getElementById("step-otp").classList.remove("hidden");
+        showAuthStatus("6-digit OTP sent to " + email + ". Check your inbox.", false);
+      } catch (e) {
+        showAuthStatus(e.message || "Network error sending OTP.", true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Send 6-Digit OTP";
+      }
+    }
+
+    async function verifyOtp() {
+      hideAuthStatus();
+      const token = document.getElementById("login-otp").value.trim();
+      if (token.length < 6) {
+        showAuthStatus("Enter the 6-digit OTP code from your email.", true);
+        return;
+      }
+      const btn = document.getElementById("btn-verify-otp");
+      btn.disabled = true;
+      btn.textContent = "Verifying...";
+      try {
+        const { data, error } = await sb.auth.verifyOtp({
+          email: pendingEmail,
+          token,
+          type: "email"
+        });
+        if (error || !data?.session) {
+          showAuthStatus(error?.message || "Invalid or expired OTP code.", true);
+          return;
+        }
+        await enterDashboard(data.session);
+      } catch (e) {
+        showAuthStatus(e.message || "OTP verification failed.", true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Verify OTP & Open Dashboard";
+      }
+    }
+
+    function resetOtpFlow() {
+      hideAuthStatus();
+      document.getElementById("login-otp").value = "";
+      document.getElementById("step-otp").classList.add("hidden");
+      document.getElementById("step-email").classList.remove("hidden");
+    }
+
+    async function signOut() {
+      stopAutoRefresh();
+      await sb.auth.signOut();
+      currentSession = null;
+      boundDevices = [];
+      selectedDeviceId = null;
+      revealedIds.clear();
+      document.getElementById("dashboard-section").classList.add("hidden");
+      document.getElementById("auth-section").classList.remove("hidden");
+      resetOtpFlow();
+    }
+
+    function ensureMap() {
+      if (map) return;
+      map = L.map("map").setView([20.5937, 78.9629], 4);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap contributors"
+      }).addTo(map);
+    }
+
+    async function enterDashboard(session) {
+      currentSession = session;
+      document.getElementById("auth-section").classList.add("hidden");
+      document.getElementById("dashboard-section").classList.remove("hidden");
+      document.getElementById("user-email-label").textContent = session.user?.email || "";
+      ensureMap();
+      setTimeout(() => map && map.invalidateSize(), 150);
+      await refreshAll();
+      toggleAutoRefresh();
+    }
+
+    async function refreshAll() {
+      if (!currentSession) return;
+      await fetchBoundDevices();
+      if (selectedDeviceId) {
+        await fetchDeviceLocations(selectedDeviceId);
+      }
+    }
+
+    async function fetchBoundDevices() {
+      const { data, error } = await sb
+        .from("device_bindings")
+        .select("id, device_id, bound_email, device_model, is_active, bound_at, updated_at")
+        .order("bound_at", { ascending: false });
+
+      if (error) {
+        console.error("device_bindings error:", error);
+        return;
+      }
+      boundDevices = data || [];
+      document.getElementById("device-count-pill").textContent = String(boundDevices.length);
+
+      if (!selectedDeviceId || !boundDevices.some((d) => d.device_id === selectedDeviceId)) {
+        selectedDeviceId = boundDevices[0]?.device_id || null;
+      }
+
+      renderDeviceSelector();
+      renderDeviceCards();
+    }
+
+    function renderDeviceSelector() {
+      const sel = document.getElementById("device-select");
+      sel.innerHTML = "";
+      if (boundDevices.length === 0) {
+        const opt = document.createElement("option");
+        opt.textContent = "No bound devices found";
+        opt.value = "";
+        sel.appendChild(opt);
+        return;
+      }
+      for (const dev of boundDevices) {
+        const opt = document.createElement("option");
+        opt.value = dev.device_id;
+        opt.textContent = `${dev.device_model || "Android"} (${maskDeviceId(dev.device_id)})`;
+        if (dev.device_id === selectedDeviceId) opt.selected = true;
+        sel.appendChild(opt);
+      }
+    }
+
+    function renderDeviceCards() {
+      const container = document.getElementById("device-cards");
+      if (boundDevices.length === 0) {
+        container.innerHTML = `<div class="device-meta">No devices bound to this account yet. Log in on the Recovery Sentinel Android app first.</div>`;
+        return;
+      }
+      container.innerHTML = boundDevices.map((dev) => {
+        const isSelected = dev.device_id === selectedDeviceId;
+        const isRevealed = revealedIds.has(dev.device_id);
+        const shownId = isRevealed ? dev.device_id : maskDeviceId(dev.device_id);
+        return `
+          <div class="device-card ${isSelected ? "active" : ""}" onclick="selectDevice('${escapeHtml(dev.device_id)}')">
+            <div class="device-top">
+              <span class="device-model">${escapeHtml(dev.device_model || "Android Device")}</span>
+              <span class="pill ${dev.is_active ? "pill-green" : "pill-amber"}">${dev.is_active ? "ACTIVE" : "INACTIVE"}</span>
+            </div>
+            <div class="mono-row">
+              <span>${escapeHtml(shownId)}</span>
+              <span style="display:flex;gap:6px;">
+                <button class="btn btn-outline btn-sm" onclick="event.stopPropagation(); toggleReveal('${escapeHtml(dev.device_id)}')">${isRevealed ? "Hide" : "Show"}</button>
+                <button class="btn btn-outline btn-sm" onclick="event.stopPropagation(); copyId('${escapeHtml(dev.device_id)}')">Copy</button>
+              </span>
+            </div>
+            <div class="device-meta">Bound: ${escapeHtml(formatTime(dev.bound_at))}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function toggleReveal(devId) {
+      if (revealedIds.has(devId)) revealedIds.delete(devId);
+      else revealedIds.add(devId);
+      renderDeviceCards();
+    }
+
+    async function copyId(devId) {
+      try {
+        await navigator.clipboard.writeText(devId);
+      } catch (_) {}
+    }
+
+    async function selectDevice(devId) {
+      selectedDeviceId = devId;
+      renderDeviceSelector();
+      renderDeviceCards();
+      await fetchDeviceLocations(devId);
+    }
+
+    async function onDeviceDropdownChange() {
+      const devId = document.getElementById("device-select").value;
+      if (devId) await selectDevice(devId);
+    }
+
+    async function fetchDeviceLocations(devId) {
+      const { data, error } = await sb
+        .from("device_locations")
+        .select("*")
+        .eq("device_id", devId)
+        .order("id", { ascending: false })
+        .limit(50);
+
+      const listEl = document.getElementById("events-list");
+      if (error) {
+        listEl.innerHTML = `<div class="status-banner status-error">${escapeHtml(error.message)}</div>`;
+        return;
+      }
+
+      const rows = data || [];
+      document.getElementById("events-count-pill").textContent = `${rows.length} EVENTS`;
+
+      const latestWithGps = rows.find((r) => typeof r.lat === "number" && typeof r.lon === "number");
+      updateMap(rows[0], latestWithGps);
+
+      if (rows.length === 0) {
+        listEl.innerHTML = `<div class="device-meta">No events recorded yet for ${escapeHtml(maskDeviceId(devId))}.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = rows.map((row) => {
+        const tag = row.event_type || row.tag || "EVENT";
+        const ts = formatTime(row.event_timestamp || row.created_at);
+        const hasCoords = typeof row.lat === "number" && typeof row.lon === "number";
+        const coordsText = hasCoords ? `${row.lat.toFixed(5)}, ${row.lon.toFixed(5)}` : "GPS Unavailable";
+        const mapsUrl = hasCoords
+          ? (row.maps_url && row.maps_url.startsWith("http") ? row.maps_url : `https://maps.google.com/?q=${row.lat},${row.lon}`)
+          : "";
+        return `
+          <div class="event-item">
+            <div class="event-row-top">
+              <span class="pill ${tagClass(tag)}">${escapeHtml(tag)}</span>
+              <span class="event-time">${escapeHtml(ts)}</span>
+            </div>
+            <div class="event-details">
+              <div><strong>Location:</strong> ${escapeHtml(coordsText)}</div>
+              ${row.event_reason ? `<div><strong>Reason:</strong> ${escapeHtml(row.event_reason)}</div>` : ""}
+              <div><strong>Carrier:</strong> ${escapeHtml(row.carrier_summary || "Unknown")}</div>
+              <div><strong>SIMs:</strong> ${escapeHtml(row.sim_numbers_summary || "Unavailable")}</div>
+            </div>
+            ${mapsUrl ? `<a class="maps-link" href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer">Open in Google Maps &rarr;</a>` : ""}
+          </div>
+        `;
+      }).join("");
+    }
+
+    function updateMap(latestEvent, latestWithGps) {
+      ensureMap();
+      const tagPill = document.getElementById("latest-tag-pill");
+      const coordsText = document.getElementById("latest-coords-text");
+      const mapsLink = document.getElementById("latest-maps-link");
+
+      if (latestEvent) {
+        const label = latestEvent.event_type || latestEvent.tag || "EVENT";
+        tagPill.textContent = label;
+        tagPill.className = "pill " + tagClass(label);
+      } else {
+        tagPill.textContent = "NO DATA";
+        tagPill.className = "pill pill-cyan";
+      }
+
+      if (!latestWithGps) {
+        if (marker) {
+          map.removeLayer(marker);
+          marker = null;
+        }
+        coordsText.textContent = "No GPS fix reported yet for this device.";
+        mapsLink.classList.add("hidden");
+        return;
+      }
+
+      const lat = latestWithGps.lat;
+      const lon = latestWithGps.lon;
+      const ts = formatTime(latestWithGps.event_timestamp || latestWithGps.created_at);
+      const tag = latestWithGps.event_type || latestWithGps.tag || "GPS";
+      const url = latestWithGps.maps_url && latestWithGps.maps_url.startsWith("http")
+        ? latestWithGps.maps_url
+        : `https://maps.google.com/?q=${lat},${lon}`;
+
+      map.setView([lat, lon], 15);
+      if (marker) marker.setLatLng([lat, lon]);
+      else marker = L.marker([lat, lon]).addTo(map);
+
+      marker.bindPopup(
+        `<strong>${escapeHtml(tag)}</strong><br/>${lat.toFixed(5)}, ${lon.toFixed(5)}<br/>${escapeHtml(ts)}<br/><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>`
+      ).openPopup();
+
+      coordsText.textContent = `Latest GPS (${tag}): ${lat.toFixed(5)}, ${lon.toFixed(5)} • ${ts}`;
+      mapsLink.href = url;
+      mapsLink.classList.remove("hidden");
+    }
+
+    function stopAutoRefresh() {
+      if (autoRefreshTimer) {
+        clearInterval(autoRefreshTimer);
+        autoRefreshTimer = null;
+      }
+    }
+
+    function toggleAutoRefresh() {
+      stopAutoRefresh();
+      const enabled = document.getElementById("auto-refresh-toggle").checked;
+      if (enabled && currentSession) {
+        autoRefreshTimer = setInterval(refreshAll, 15000);
+      }
+    }
+
+    (async function init() {
+      const { data } = await sb.auth.getSession();
+      if (data?.session) {
+        await enterDashboard(data.session);
+      }
+    })();
+  </script>
+</body>
+</html>
