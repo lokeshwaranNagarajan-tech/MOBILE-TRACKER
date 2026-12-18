@@ -1,6 +1,9 @@
 # Flutter & App Components
 -keep class io.flutter.** { *; }
 -keep class com.example.mobileapp.** { *; }
+-dontwarn com.google.android.play.core.splitcompat.**
+-dontwarn com.google.android.play.core.splitinstall.**
+-dontwarn com.google.android.play.core.tasks.**
 
 # BiometricPrompt
 -keep class androidx.biometric.** { *; }
