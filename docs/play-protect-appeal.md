@@ -5,12 +5,12 @@
 - **Package Name (`applicationId`):** `com.antitheft.tracker.admin`
 - **Build Flavor / Variant:** `fullAdmin` (`fullAdminRelease`)
 - **Version:** `0.1.0` (`versionCode: 1`, `minSdkVersion: 24`, `targetSdkVersion: 36`)
-- **Release APK SHA-256:** `169C7B43B70027088AE97EA6C9D90EFE0A36ED8C66045FB08DE15095DC74B651` (`50,114,326` bytes)
+- **Release APK SHA-256:** `9DC718EC02F33D285B9AA1A6791E5623561FD406DE837ECD74234C4F468726A6` (`50,196,246` bytes)
 - **Signing Scheme:** APK Signature Scheme v2 (`RSA 2048-bit`)
 - **Signing Certificate Subject:** `CN=lokeshwaran, OU=student, O=student, L=vellore, ST=tamilnadu, C=IN`
 - **Signing Certificate SHA-256:** `f7cac23a00badad14e15821b7e18dcb650577ac4ff9c41e2e686f3a4606f7569`
 - **Signing Certificate SHA-1:** `63b34f11c6a437bfaa950133378d99ae510c1ac7`
-- **Privacy Policy Source (ready for static hosting):** `docs/privacy-policy.html`
+- **Privacy Policy URL (Live HTTPS):** https://lokeshwarannagarajan-tech.github.io/recovery-sentinel-privacy/privacy-policy.html *(source: `docs/privacy-policy.html`)*
 
 ---
 
@@ -60,5 +60,5 @@ Recovery Sentinel (`com.antitheft.tracker.admin`) is a user-consented anti-theft
 ---
 
 ## 6. Submission & Managed Distribution Checklist
-- **Play Protect Appeal Form:** Submit the APK (`SHA-256: 169C7B43B70027088AE97EA6C9D90EFE0A36ED8C66045FB08DE15095DC74B651`), signing certificate SHA-256 (`f7cac23a00badad14e15821b7e18dcb650577ac4ff9c41e2e686f3a4606f7569`), hosted Privacy Policy URL (after publishing `docs/privacy-policy.html`), and the justification/test notes above.
+- **Play Protect Appeal Form:** Submit the APK (`SHA-256: 9DC718EC02F33D285B9AA1A6791E5623561FD406DE837ECD74234C4F468726A6`), signing certificate SHA-256 (`f7cac23a00badad14e15821b7e18dcb650577ac4ff9c41e2e686f3a4606f7569`), live Privacy Policy URL (`https://lokeshwarannagarajan-tech.github.io/recovery-sentinel-privacy/privacy-policy.html`), and the justification/test notes above.
 - **Alternative Without Sideload Friction:** Distribute via **Google Play Internal App Sharing** / **Closed Testing** (`playSafe` for public Play Store tracks, or **Managed Google Play / EMM / MDM** private app publishing for controlled enterprise/demo fleets using `fullAdmin`).

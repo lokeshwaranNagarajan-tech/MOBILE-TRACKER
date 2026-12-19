@@ -2,9 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-// TODO: Replace with your hosted Privacy Policy URL before public distribution.
+// Hosted Privacy Policy URL (GitHub Pages: lokeshwaranNagarajan-tech/recovery-sentinel-privacy)
 const String kPrivacyPolicyUrl =
-    'https://YOUR_PRIVACY_POLICY_HOST/recovery-sentinel/privacy-policy';
+    'https://lokeshwarannagarajan-tech.github.io/recovery-sentinel-privacy/privacy-policy.html';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
