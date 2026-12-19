@@ -2,6 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+// TODO: Replace with your hosted Privacy Policy URL before public distribution.
+const String kPrivacyPolicyUrl =
+    'https://YOUR_PRIVACY_POLICY_HOST/recovery-sentinel/privacy-policy';
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const RecoverySentinelApp());
@@ -64,6 +68,7 @@ class _RootSentinelShellState extends State<RootSentinelShell>
   bool _extremeOfflinePhotoSmsOn = false;
   bool _disclosureAccepted = false;
   bool _isFullAdminFlavor = true;
+  Map<String, bool> _consentStates = {};
 
   bool _credentialLocked = false;
   bool _unlockPromptInFlight = false;
@@ -173,6 +178,11 @@ class _RootSentinelShellState extends State<RootSentinelShell>
         _extremeOfflinePhotoSmsOn = featRaw['extremeOfflinePhotoSms'] == true;
         _disclosureAccepted = featRaw['disclosureAccepted'] == true;
         _isFullAdminFlavor = featRaw['isFullAdminFlavor'] != false;
+        _consentStates = _toBoolMap(featRaw['consentStates']);
+        final refreshedId = featRaw['deviceId']?.toString() ?? '';
+        if (refreshedId.isNotEmpty) {
+          _deviceId = refreshedId;
+        }
         if (unlockReq && _isLoggedIn) {
           _credentialLocked = true;
         }
@@ -265,6 +275,7 @@ class _RootSentinelShellState extends State<RootSentinelShell>
         _extremeOfflinePhotoSmsOn = featMap['extremeOfflinePhotoSms'] == true;
         _disclosureAccepted = featMap['disclosureAccepted'] == true;
         _isFullAdminFlavor = featMap['isFullAdminFlavor'] != false;
+        _consentStates = _toBoolMap(featMap['consentStates']);
         _customNumbers = _toStringList(numsRaw);
         _logs = _toStringList(logsRaw).take(_maxLogEntries).toList();
         _credentialLocked = email.isNotEmpty && unlockRequired;
@@ -343,6 +354,10 @@ class _RootSentinelShellState extends State<RootSentinelShell>
 
   Future<void> _openForgotMailDialog() async {
     if (!mounted || _busy) return;
+    if (!_disclosureAccepted) {
+      final consented = await _ensureCapabilityDisclosure('device_id');
+      if (!mounted || !consented) return;
+    }
     final bioOk = await _authenticateBiometric(
       title: 'Recover Account',
       reason:
@@ -389,6 +404,10 @@ class _RootSentinelShellState extends State<RootSentinelShell>
       setState(() => _loginError = msg);
       _showSnack(msg);
       return;
+    }
+    if (!_disclosureAccepted) {
+      final consented = await _ensureCapabilityDisclosure('device_id');
+      if (!mounted || !consented) return;
     }
     setState(() {
       _busy = true;
@@ -489,47 +508,231 @@ class _RootSentinelShellState extends State<RootSentinelShell>
     }
   }
 
-  Future<bool> _ensureProminentDisclosureAccepted() async {
-    if (_disclosureAccepted) return true;
+  Future<void> _openPrivacyPolicyNotice() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0D1424),
+        title: const Text(
+          'Privacy Policy',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Review our data collection, encryption, device-binding, and anti-theft recovery disclosures at:',
+              style: TextStyle(fontSize: 12.5, color: Colors.white70),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF080E1B),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0x3300E5FF)),
+              ),
+              child: const SelectableText(
+                kPrivacyPolicyUrl,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontFamily: 'monospace',
+                  color: Color(0xFF00E5FF),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(
+                const ClipboardData(text: kPrivacyPolicyUrl),
+              );
+              if (ctx.mounted) {
+                Navigator.of(ctx).pop();
+              }
+              _showSnack('Privacy Policy URL copied');
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('COPY URL'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('CLOSE'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String? _consentGroupForPermKey(String permKey) {
+    switch (permKey) {
+      case 'accessibility':
+        return 'accessibility';
+      case 'overlay':
+      case 'dnd':
+        return 'overlay_dnd';
+      case 'device_admin':
+        return 'device_admin';
+      case 'sms':
+        return 'sms';
+      case 'notification_listener':
+        return 'notification_listener';
+      case 'location':
+      case 'background_location':
+      case 'exact_alarm':
+        return 'background_location';
+      case 'camera':
+        return 'camera';
+      case 'phone':
+        return 'phone';
+      default:
+        return null;
+    }
+  }
+
+  Map<String, dynamic> _disclosureSpecForGroup(String group) {
+    switch (group) {
+      case 'device_id':
+        return {
+          'title': 'Device Identifier & Account Binding Disclosure',
+          'bullets': const [
+            '• Hardware Device ID (MediaDrm + ANDROID_ID): Recovery Sentinel reads Widevine MediaDrm (PROPERTY_DEVICE_UNIQUE_ID) combined with Settings.Secure.ANDROID_ID and hashes them with SHA-256 into an immutable Device ID (WD-...).',
+            '• Purpose: Enforces strict 1-email-to-1-device ownership in Supabase (device_bindings) so unauthorized users cannot hijack or swap accounts on a stolen phone.',
+            '• Privacy & Storage: Transmitted strictly over HTTPS TLS to your authenticated Supabase project and masked in the UI behind your phone lock.',
+          ],
+        };
+      case 'accessibility':
+        return {
+          'title': 'Accessibility Service Disclosure',
+          'bullets': const [
+            '• API Used: Android AccessibilityService (StatusBarBlockAccessibilityService), scoped strictly to com.android.systemui with canRetrieveWindowContent = false.',
+            '• Purpose: Assists lock-screen protection only when you explicitly arm Fake Shutdown / Anti-Theft Lock and activate the service.',
+            '• Data Scope: Does NOT read screen text, passwords, keystrokes, or personal messages, and is disabled cleanly when Fake Shutdown is turned OFF.',
+          ],
+        };
+      case 'overlay_dnd':
+        return {
+          'title': 'Fake Shutdown, Appear on Top & DND Disclosure',
+          'bullets': const [
+            '• 5-Minute Blackout Lockscreen: Launching Fake Shutdown displays a full-screen black lock screen (FakeShutdownActivity) over lock screen for up to 5 minutes.',
+            '• Appear on Top & DND: Uses SYSTEM_ALERT_WINDOW and temporary Do Not Disturb (INTERRUPTION_FILTER_NONE) muting while active; normal notification state is restored on exit.',
+            '• How to Exit: Triple-tap the top-left corner of the screen, send an authorized "FAKESHUTDOWN OFF" SMS, or toggle Fake Shutdown OFF in Features.',
+          ],
+        };
+      case 'device_admin':
+        return {
+          'title': 'Device Admin Screen Lock Disclosure',
+          'bullets': const [
+            '• DevicePolicyManager.lockNow(): Allows Recovery Sentinel (SentinelDeviceAdminReceiver) to lock your screen immediately when Fake Shutdown is triggered or exited.',
+            '• How to Deactivate Before Uninstalling: Turn Fake Shutdown OFF or go to Android Settings -> Security -> Device admin apps -> Recovery Sentinel Device Lock -> Deactivate before uninstalling the app.',
+          ],
+        };
+      case 'sms':
+        return {
+          'title': 'SMS Commands & Background Alerts Disclosure',
+          'bullets': const [
+            '• Incoming SMS Inspection (RECEIVE_SMS): SmsCommandReceiver inspects incoming SMS messages solely to match commands from your explicitly configured Trusted Numbers: SEND YOUR BEAT, STOP THE BEAT, FAKESHUTDOWN ON/OFF, SEND THE PHOTOFRONT, and SIM STATUS.',
+            '• Pre-Auth Privacy: Messages from unknown/unauthorized numbers are immediately ignored and never logged or stored.',
+            '• Outgoing SMS (SEND_SMS): Automatically transmits background alerts for POWER_OFF_SMS, POWER_ON_SMS, SIM_CHANGE, beat coordinates, and photo links only to your trusted contacts.',
+          ],
+        };
+      case 'notification_listener':
+        return {
+          'title': 'RCS Notification Listener Disclosure',
+          'bullets': const [
+            '• Scoped Apps Only: CommandNotificationListener only reads incoming notifications from Google Messages (com.google.android.apps.messaging) and Samsung Messages (com.samsung.android.messaging) to support RCS recovery commands.',
+            '• Owner-Authorized Only: Notifications from senders not present in your Trusted Numbers list are ignored immediately without logging or storing notification content.',
+          ],
+        };
+      case 'background_location':
+        return {
+          'title': 'Location & Background Recovery Disclosure',
+          'bullets': const [
+            '• Background Collection: Recovery Sentinel collects location data to track your device and share Google Maps recovery links even when the app is closed or not in use.',
+            '• Exact Triggers: Location is captured in the background only during SIM_CHANGE events, POWER_ON_SMS (boot), POWER_OFF_SMS (pre-shutdown), manual TEST, or active 30s beats started by an authorized "SEND YOUR BEAT" SMS.',
+            '• Stopping Beats: Send "STOP THE BEAT" or set 30s Location Sharing OFF at any time to halt continuous updates immediately.',
+          ],
+        };
+      case 'camera':
+        return {
+          'title': 'Front Camera Background Capture Disclosure',
+          'bullets': const [
+            '• Background Foreground Service: FrontPhotoForegroundService uses the front camera only when triggered by an authorized "SEND THE PHOTOFRONT" SMS or manual TEST, then closes the camera immediately.',
+            '• Upload & Alerts: Compresses and uploads the photo to Supabase Storage (device-captures), sends an email notification via /functions/v1/send-photo-alert, and sends a viewing link via SMS to trusted contacts.',
+            '• Opt-In Extreme Fallback: Only when "Extreme Offline Photo SMS" is explicitly enabled ON and offline >20s, a tiny Base64 thumbnail (max 10 SMS chunks) is sent.',
+          ],
+        };
+      case 'phone':
+      default:
+        return {
+          'title': 'Phone & SIM Status Disclosure',
+          'bullets': const [
+            '• SIM & Phone Metadata: Uses READ_PHONE_STATE and READ_PHONE_NUMBERS to detect active SIM slots, carrier operator names, and SIM line details.',
+            '• Background Triggers: Automatically logs and alerts your bound account and trusted contacts on SIM_CHANGE, POWER_ON_SMS, POWER_OFF_SMS, and authorized "SIM STATUS" requests.',
+          ],
+        };
+    }
+  }
+
+  Future<bool> _ensureCapabilityDisclosure(
+    String group, {
+    bool forcePrompt = false,
+  }) async {
+    final alreadyAccepted = group == 'device_id'
+        ? _disclosureAccepted
+        : (_consentStates[group] == true);
+    if (!forcePrompt && alreadyAccepted) return true;
     if (!mounted) return false;
+
+    final spec = _disclosureSpecForGroup(group);
+    final title = spec['title'] as String;
+    final bullets = spec['bullets'] as List<String>;
 
     final agreed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF0D1424),
-        title: const Text(
-          'Prominent Privacy & Permission Disclosure',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
         ),
-        content: const SingleChildScrollView(
+        content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                'Before enabling protection features, Recovery Sentinel needs your consent to access sensitive device data strictly for anti-theft recovery:',
-                style: TextStyle(fontSize: 12.5, color: Colors.white70),
+              ...bullets.map(
+                (line) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    line,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Colors.white70,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
               ),
-              SizedBox(height: 10),
-              Text(
-                '• Location & Recovery Beats: Collects GPS coordinates when armed or when recovery alerts/beats run, uploading encrypted-in-transit telemetry to your bound account and sharing Maps links with your trusted contacts.',
-                style: TextStyle(fontSize: 12, color: Colors.white70),
-              ),
-              SizedBox(height: 6),
-              Text(
-                '• SIM & Device Status: Reads carrier/SIM slot changes and power events to log SIM_CHANGE, POWER_ON_SMS, and POWER_OFF_SMS alerts.',
-                style: TextStyle(fontSize: 12, color: Colors.white70),
-              ),
-              SizedBox(height: 6),
-              Text(
-                '• Front Camera Capture: Takes a single front-camera image only when triggered by you or an authorized recovery command and uploads it to your authenticated storage bucket.',
-                style: TextStyle(fontSize: 12, color: Colors.white70),
-              ),
-              SizedBox(height: 6),
-              Text(
-                '• Device Lock & Trusted Contacts: Uses Device Admin screen lock to secure the device and sends alerts/commands only to numbers you explicitly add.',
-                style: TextStyle(fontSize: 12, color: Colors.white70),
+              const SizedBox(height: 4),
+              TextButton.icon(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: _openPrivacyPolicyNotice,
+                icon: const Icon(
+                  Icons.privacy_tip_outlined,
+                  size: 16,
+                  color: Color(0xFF00E5FF),
+                ),
+                label: const Text(
+                  'View Privacy Policy',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF00E5FF)),
+                ),
               ),
             ],
           ),
@@ -555,17 +758,29 @@ class _RootSentinelShellState extends State<RootSentinelShell>
     );
 
     if (agreed != true) {
-      _showSnack('Disclosure declined. Permission request cancelled.');
+      _showSnack('Consent declined. Action cancelled.');
       return false;
     }
 
     try {
       await _nativeChannel.invokeMethod<dynamic>(
         'setDisclosureAccepted',
-        {'accepted': true},
+        {'group': group, 'accepted': true},
       );
+      String? newlyResolvedId;
+      if (group == 'device_id' && _deviceId.isEmpty) {
+        final rawId = await _nativeChannel.invokeMethod<dynamic>('getDeviceId');
+        final trimmed = rawId?.toString().trim() ?? '';
+        if (trimmed.isNotEmpty) newlyResolvedId = trimmed;
+      }
       if (mounted) {
-        setState(() => _disclosureAccepted = true);
+        setState(() {
+          _consentStates[group] = true;
+          if (group == 'device_id') {
+            _disclosureAccepted = true;
+            if (newlyResolvedId != null) _deviceId = newlyResolvedId;
+          }
+        });
       }
       return true;
     } catch (e) {
@@ -574,18 +789,51 @@ class _RootSentinelShellState extends State<RootSentinelShell>
     }
   }
 
+  Future<void> _configureNotificationListener() async {
+    if (_busy || !mounted) return;
+    if (!_isFullAdminFlavor) {
+      _showSnack('Notification Listener is available in the fullAdmin build.');
+      return;
+    }
+    final consented = await _ensureCapabilityDisclosure(
+      'notification_listener',
+      forcePrompt: true,
+    );
+    if (!mounted || !consented) return;
+
+    _inSystemFlow = true;
+    try {
+      final granted = await _nativeChannel.invokeMethod<bool>(
+        'requestPermissionGroupAndWait',
+        {'group': 'notification_listener'},
+      );
+      if (!mounted) return;
+      _showSnack(
+        granted == true
+            ? 'Notification Listener enabled for authorized RCS commands.'
+            : 'Notification Listener not enabled in Android Settings.',
+      );
+    } catch (e) {
+      _showSnack(
+        _formatChannelError(e, 'Could not open Notification Access settings'),
+      );
+    } finally {
+      Future<void>.delayed(const Duration(milliseconds: 350), () {
+        _inSystemFlow = false;
+      });
+    }
+  }
+
   Future<bool> _ensureFeaturePermissionsSequentially({
     required String featureTitle,
     required List<Map<String, String>> requiredPerms,
   }) async {
-    final consented = await _ensureProminentDisclosureAccepted();
-    if (!consented || !mounted) return false;
-
     const fullAdminOnlyKeys = {
       'sms',
       'background_location',
       'overlay',
       'accessibility',
+      'notification_listener',
       'battery_optimization',
       'exact_alarm',
     };
@@ -606,6 +854,12 @@ class _RootSentinelShellState extends State<RootSentinelShell>
         final key = perm['key'] ?? '';
         final label = perm['label'] ?? key;
         if (key.isEmpty || latest[key] == true) continue;
+
+        final consentGroup = _consentGroupForPermKey(key);
+        if (consentGroup != null) {
+          final consented = await _ensureCapabilityDisclosure(consentGroup);
+          if (!consented || !mounted) return false;
+        }
 
         if (!mounted) return false;
         _showSnack('Allow $label for $featureTitle');
@@ -1231,6 +1485,52 @@ class _RootSentinelShellState extends State<RootSentinelShell>
                         ],
                       ),
                     ),
+                  ] else ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF080E1B),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0x33FFAB40)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.shield_outlined,
+                            size: 16,
+                            color: Color(0xFFFFAB40),
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Hardware Device ID stays ungenerated until you accept privacy consent.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _ensureCapabilityDisclosure(
+                                    'device_id',
+                                  ),
+                            child: const Text(
+                              'CONSENT',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                   if (_loginError != null) ...[
                     const SizedBox(height: 12),
@@ -1296,6 +1596,23 @@ class _RootSentinelShellState extends State<RootSentinelShell>
                           fontSize: 13,
                           color: Color(0xFF00E676),
                           fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: _openPrivacyPolicyNotice,
+                      icon: const Icon(
+                        Icons.privacy_tip_outlined,
+                        size: 16,
+                        color: Color(0xFF00E5FF),
+                      ),
+                      label: const Text(
+                        'Privacy Policy',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF00E5FF),
                         ),
                       ),
                     ),
@@ -1620,6 +1937,43 @@ class _RootSentinelShellState extends State<RootSentinelShell>
                 '- When ON and offline >20s after "SEND THE PHOTOFRONT", sends <=10 Base64 thumbnail SMS chunks (PF:1/N:...).',
           ),
         ),
+        if (_isFullAdminFlavor) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0D1424),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'RCS Notification Listener Setup',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Optional RCS command fallback via CommandNotificationListener (Google & Samsung Messages only, trusted contacts only).',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _configureNotificationListener,
+                    icon: const Icon(
+                      Icons.notifications_active_outlined,
+                      size: 18,
+                    ),
+                    label: const Text('DISCLOSE & OPEN NOTIFICATION ACCESS'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

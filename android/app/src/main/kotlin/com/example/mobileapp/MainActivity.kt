@@ -53,6 +53,7 @@ class MainActivity : FlutterFragmentActivity() {
     private const val KEY_LOGS = "logs"
     private const val KEY_BOUND_EMAIL = "bound_email"
     private const val KEY_DISCLOSURE_ACCEPTED = "prominent_disclosure_accepted"
+    private const val KEY_CONSENT_PREFIX = "consent_accepted_"
     private const val KEY_FAKE_SHUTDOWN = "feat_fake_shutdown"
     private const val KEY_FAKE_SHUTDOWN_RUNNING = "fake_shutdown_overlay_running"
     private const val KEY_FAKE_SHUTDOWN_UNLOCK_REQUIRED = "fake_shutdown_unlock_required"
@@ -212,6 +213,19 @@ class MainActivity : FlutterFragmentActivity() {
     }
   }
 
+  private fun isNotificationListenerEnabled(): Boolean {
+    val expectedComponent = ComponentName(this, CommandNotificationListener::class.java)
+    val enabledListeners = Settings.Secure.getString(
+      contentResolver,
+      "enabled_notification_listeners"
+    ) ?: return false
+
+    return enabledListeners.split(':').any { entry ->
+      val parsed = ComponentName.unflattenFromString(entry)
+      parsed != null && parsed == expectedComponent
+    }
+  }
+
   private fun canScheduleExactAlarmSafe(): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
     val alarmMgr = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
@@ -254,6 +268,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
     val alarmOk = canScheduleExactAlarmSafe()
     val accessibilityOk = isAccessibilityServiceEnabled()
+    val notificationListenerOk = isNotificationListenerEnabled()
     val batteryOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
       pm?.isIgnoringBatteryOptimizations(packageName) == true
@@ -273,9 +288,37 @@ class MainActivity : FlutterFragmentActivity() {
       "dnd" to dndOk,
       "exact_alarm" to alarmOk,
       "accessibility" to accessibilityOk,
+      "notification_listener" to notificationListenerOk,
       "battery_optimization" to batteryOk,
       "device_admin" to deviceAdminOk
     )
+  }
+
+  private fun getConsentStatesMap(): Map<String, Boolean> {
+    val groups = listOf(
+      "device_id",
+      "accessibility",
+      "overlay_dnd",
+      "device_admin",
+      "sms",
+      "notification_listener",
+      "background_location",
+      "camera",
+      "phone"
+    )
+    val map = mutableMapOf<String, Boolean>()
+    for (g in groups) {
+      map[g] = prefs.getBoolean("$KEY_CONSENT_PREFIX$g", false)
+    }
+    return map
+  }
+
+  private fun isDeviceIdConsentSatisfied(): Boolean {
+    if (prefs.getBoolean(KEY_DISCLOSURE_ACCEPTED, false)) return true
+    if (prefs.getBoolean("${KEY_CONSENT_PREFIX}device_id", false)) return true
+    val bound = prefs.getString(KEY_BOUND_EMAIL, "") ?: ""
+    if (bound.isNotEmpty()) return true
+    return LocationHelper.getLockedOwnerEmail(applicationContext).isNotEmpty()
   }
 
   private fun requestPermissionGroup(group: String) {
@@ -362,6 +405,11 @@ class MainActivity : FlutterFragmentActivity() {
           startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
       }
+      "notification_listener" -> {
+        if (!isNotificationListenerEnabled()) {
+          startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+      }
       "battery_optimization" -> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
           val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -414,7 +462,15 @@ class MainActivity : FlutterFragmentActivity() {
 
   private fun requestPermissionGroupAndWait(group: String, result: MethodChannel.Result) {
     if (!BuildConfig.IS_FULL_ADMIN &&
-      group in setOf("sms", "background_location", "overlay", "accessibility", "battery_optimization", "exact_alarm")
+      group in setOf(
+        "sms",
+        "background_location",
+        "overlay",
+        "accessibility",
+        "notification_listener",
+        "battery_optimization",
+        "exact_alarm"
+      )
     ) {
       result.success(false)
       return
@@ -438,6 +494,7 @@ class MainActivity : FlutterFragmentActivity() {
         Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))
       } else null
       "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+      "notification_listener" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
       "battery_optimization" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         Intent(
           Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -646,7 +703,11 @@ class MainActivity : FlutterFragmentActivity() {
           }
           "getDeviceId" -> {
             ioExecutor.execute {
-              val devId = getOrCreateDeviceId(applicationContext)
+              val devId = if (isDeviceIdConsentSatisfied()) {
+                getOrCreateDeviceId(applicationContext)
+              } else {
+                ""
+              }
               mainHandler.post { result.success(devId) }
             }
           }
@@ -716,7 +777,11 @@ class MainActivity : FlutterFragmentActivity() {
           }
           "getFeatureStates" -> {
             ioExecutor.execute {
-              val devId = getOrCreateDeviceId(applicationContext)
+              val devId = if (isDeviceIdConsentSatisfied()) {
+                getOrCreateDeviceId(applicationContext)
+              } else {
+                ""
+              }
               val states = mapOf(
                 "deviceId" to devId,
                 "fakeShutdown" to prefs.getBoolean(KEY_FAKE_SHUTDOWN, false),
@@ -726,7 +791,8 @@ class MainActivity : FlutterFragmentActivity() {
                 "phoneStatus" to prefs.getBoolean(KEY_PHONE_STATUS, false),
                 "frontCamera" to prefs.getBoolean(KEY_FRONT_CAMERA, false),
                 "extremeOfflinePhotoSms" to prefs.getBoolean(KEY_EXTREME_OFFLINE_PHOTO_SMS, false),
-                "disclosureAccepted" to prefs.getBoolean(KEY_DISCLOSURE_ACCEPTED, false),
+                "disclosureAccepted" to isDeviceIdConsentSatisfied(),
+                "consentStates" to getConsentStatesMap(),
                 "isFullAdminFlavor" to BuildConfig.IS_FULL_ADMIN
               )
               mainHandler.post { result.success(states) }
@@ -734,7 +800,15 @@ class MainActivity : FlutterFragmentActivity() {
           }
           "setDisclosureAccepted" -> {
             val accepted = call.argument<Boolean>("accepted") ?: false
-            prefs.edit().putBoolean(KEY_DISCLOSURE_ACCEPTED, accepted).apply()
+            val group = (call.argument<String>("group") ?: "").trim()
+            val editor = prefs.edit()
+            if (group.isEmpty() || group == "device_id") {
+              editor.putBoolean(KEY_DISCLOSURE_ACCEPTED, accepted)
+              editor.putBoolean("${KEY_CONSENT_PREFIX}device_id", accepted)
+            } else {
+              editor.putBoolean("$KEY_CONSENT_PREFIX$group", accepted)
+            }
+            editor.apply()
             result.success(accepted)
           }
           "getPermissionStates" -> {

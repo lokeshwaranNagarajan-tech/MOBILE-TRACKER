@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recovery Sentinel — Privacy Policy</title>
+  <style>
+    :root {
+      --bg: #060911;
+      --surface: #0d1424;
+      --border: rgba(0, 229, 255, 0.22);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #00e5ff;
+      --green: #00e676;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    main {
+      max-width: 860px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+    }
+    h1, h2 { color: #ffffff; margin-top: 1.5em; }
+    h1 { margin-top: 0; font-size: 1.75rem; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+    h2 { font-size: 1.15rem; color: var(--accent); }
+    p, li { color: var(--text); font-size: 0.96rem; }
+    .meta { color: var(--muted); font-size: 0.9rem; margin-bottom: 20px; }
+    code {
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.88em;
+    }
+    .callout {
+      background: rgba(0, 229, 255, 0.07);
+      border-left: 3px solid var(--accent);
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 16px 0;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Recovery Sentinel — Privacy Policy</h1>
+    <p class="meta">
+      <strong>Application:</strong> Recovery Sentinel (<code>com.antitheft.tracker</code> / <code>com.antitheft.tracker.admin</code>)<br />
+      <strong>Effective Date:</strong> December 19, 2026<br />
+      <strong>Contact Email:</strong> <code>lokeshwaranlokeshwaran2006@gmail.com</code> *(replace with your dedicated support email if different)*
+    </p>
+
+    <p>
+      Recovery Sentinel is a personal anti-theft and lost-device recovery application designed exclusively for the authorized owner of the device. Every sensitive capability in the application defaults to <strong>OFF (INACTIVE)</strong> and activates only after you explicitly accept the corresponding in-app prominent disclosure and grant Android system permissions.
+    </p>
+
+    <h2>1. Account &amp; Hardware Device Identifier Binding</h2>
+    <ul>
+      <li><strong>Email Authentication:</strong> You sign in with a Google email address and verify ownership via Email OTP (Supabase Auth) and your local device screen lock (<code>BiometricPrompt</code> supporting fingerprint, face, pattern, PIN, or password). Raw biometric data is never read, accessed, or stored by Recovery Sentinel.</li>
+      <li><strong>Hardware Device ID (<code>MediaDrm</code> + <code>ANDROID_ID</code>):</strong> Only after you accept the Device Identifier &amp; Account Binding disclosure on first run, Recovery Sentinel reads the Widevine DRM device ID (<code>MediaDrm.PROPERTY_DEVICE_UNIQUE_ID</code>) combined with <code>Settings.Secure.ANDROID_ID</code> and computes an irreversible SHA-256 hash prefixed with <code>WD-</code>.</li>
+      <li><strong>Purpose:</strong> Enforces a strict 1-account-to-1-device anti-theft binding in Supabase (<code>device_bindings</code>) so an unauthorized party cannot unbind, wipe session state, or swap accounts on a stolen device.</li>
+    </ul>
+
+    <h2>2. Location Data (Including Background Collection)</h2>
+    <div class="callout">
+      <strong>Background Location Notice:</strong> Recovery Sentinel collects location data to track your device and share Google Maps recovery links with your bound account and trusted contacts <strong>even when the app is closed or not in use</strong>, only when armed by you or triggered by configured anti-theft events.
+    </div>
+    <ul>
+      <li><strong>Triggers:</strong> Automatic <code>SIM_CHANGE</code> detection, device shutdown (<code>POWER_OFF_SMS</code>), device boot (<code>POWER_ON_SMS</code>), manual user tests, and active 30-second recovery beats started strictly by an authorized <code>SEND YOUR BEAT</code> command and halted immediately upon <code>STOP THE BEAT</code>.</li>
+      <li><strong>No Passive Ad Tracking:</strong> Location is never used for advertising, profiling, or third-party analytics.</li>
+    </ul>
+
+    <h2>3. SMS Commands &amp; Background Alerts (<code>SEND_SMS</code> / <code>RECEIVE_SMS</code>)</h2>
+    <ul>
+      <li><strong>Trusted Contacts Only:</strong> There are no hardcoded or hidden developer phone numbers in the app. You explicitly configure your own trusted phone numbers inside the Home screen.</li>
+      <li><strong>Incoming SMS Inspection (<code>RECEIVE_SMS</code>):</strong> <code>SmsCommandReceiver</code> inspects incoming SMS strictly to check whether the sender matches your configured trusted numbers and whether the message contains an exact recovery command (<code>SEND YOUR BEAT</code>, <code>STOP THE BEAT</code>, <code>FAKESHUTDOWN ON</code>, <code>FAKESHUTDOWN OFF</code>, <code>SEND THE PHOTOFRONT</code>, or <code>SIM STATUS</code>). Messages from unauthorized senders are immediately ignored and never logged or uploaded.</li>
+      <li><strong>Outgoing SMS (<code>SEND_SMS</code>):</strong> Sends recovery links, capture confirmation links, and automatic <code>SIM_CHANGE</code>, <code>POWER_OFF_SMS</code>, and <code>POWER_ON_SMS</code> alerts solely to your trusted contacts.</li>
+    </ul>
+
+    <h2>4. Notification Listener (<code>CommandNotificationListener</code>)</h2>
+    <ul>
+      <li><strong>Scoped to Messaging Apps Only:</strong> When optionally enabled by you in Android Settings, <code>CommandNotificationListener</code> inspects notifications solely from Google Messages (<code>com.google.android.apps.messaging</code>) and Samsung Messages (<code>com.samsung.android.messaging</code>) to support RCS command delivery.</li>
+      <li><strong>Pre-Authorization Filter:</strong> Notifications from any other app or from senders not present in your Trusted Numbers list are discarded immediately without storing or logging notification text.</li>
+    </ul>
+
+    <h2>5. Accessibility Service (<code>StatusBarBlockAccessibilityService</code>)</h2>
+    <ul>
+      <li><strong>Purpose &amp; Strict Scoping:</strong> The AccessibilityService API is scoped solely to <code>com.android.systemui</code> with <code>canRetrieveWindowContent = false</code> and assists lock-screen protection only when you explicitly arm Fake Shutdown and enable the service.</li>
+      <li><strong>No Screen Scraping:</strong> The service does not capture screen contents, keystrokes, passwords, messages, or personal UI data.</li>
+    </ul>
+
+    <h2>6. Fake Shutdown Overlay, Do Not Disturb &amp; Device Admin</h2>
+    <ul>
+      <li><strong>Overlay &amp; DND:</strong> When armed and triggered via <code>FAKESHUTDOWN ON</code> or manual <code>TEST</code>, <code>FakeShutdownActivity</code> displays a 5-minute black lock screen over the keyguard using <code>SYSTEM_ALERT_WINDOW</code> and temporarily sets Do Not Disturb (<code>INTERRUPTION_FILTER_NONE</code>), restoring previous notification settings upon exit. You can exit at any time by triple-tapping the top-left corner, sending an authorized <code>FAKESHUTDOWN OFF</code> SMS, or toggling Fake Shutdown <code>OFF</code>.</li>
+      <li><strong>Device Admin (<code>SentinelDeviceAdminReceiver</code>):</strong> Uses <code>DevicePolicyManager.lockNow()</code> to lock the screen immediately.</li>
+      <li><strong>How to Deactivate Before Uninstalling:</strong> Set <em>Fake Shutdown</em> to <code>OFF</code> in the Features tab, or open Android <em>Settings &rarr; Security &rarr; Device admin apps &rarr; Recovery Sentinel Device Lock &rarr; Deactivate</em> before uninstalling.</li>
+    </ul>
+
+    <h2>7. Front Camera Capture &amp; Optional Offline Thumbnail Fallback</h2>
+    <ul>
+      <li><strong>Foreground Capture (<code>FrontPhotoForegroundService</code>):</strong> Captures a single compressed JPEG image only upon an authorized <code>SEND THE PHOTOFRONT</code> command or manual <code>TEST</code>, then closes the camera immediately.</li>
+      <li><strong>Storage &amp; Alerts:</strong> Uploads the image over HTTPS TLS to your authenticated Supabase Storage path (<code>device-captures/&lt;device_id&gt;/&lt;timestamp&gt;.jpg</code>), logs the event metadata to <code>device_locations</code>, triggers an alert email to your bound email via the Supabase Edge Function (<code>/functions/v1/send-photo-alert</code>), and texts the viewing link to your trusted sender.</li>
+      <li><strong>Opt-In Extreme Offline Photo SMS:</strong> Disabled by default. Only if you explicitly turn it <code>ON</code> and the device remains offline past the queue delay, a tiny grayscale thumbnail is transmitted to your trusted contact in at most 10 numbered SMS parts (<code>PF:1/N:...</code>).</li>
+    </ul>
+
+    <h2>8. Phone &amp; SIM Status Metadata</h2>
+    <p>
+      When Phone Status is enabled, Recovery Sentinel uses <code>READ_PHONE_STATE</code> and <code>READ_PHONE_NUMBERS</code> to read carrier operator name, SIM slot state, and line availability for <code>SIM_CHANGE</code>, <code>POWER_ON_SMS</code>, <code>POWER_OFF_SMS</code>, and <code>SIM STATUS</code> recovery reports.
+    </p>
+
+    <h2>9. Data Security, Storage, Retention &amp; Deletion</h2>
+    <ul>
+      <li><strong>Encryption &amp; Access Control:</strong> All cloud telemetry, device bindings, and captures are transmitted strictly via HTTPS TLS to Supabase and protected by PostgreSQL Row-Level Security (RLS) so authenticated web dashboard sessions can query only devices bound to their verified email address.</li>
+      <li><strong>Zero Third-Party Ads or Trackers:</strong> Recovery Sentinel contains no advertising SDKs, analytics trackers, or data brokers.</li>
+      <li><strong>Data Retention &amp; Deletion Requests:</strong> Local logs can be cleared inside the app under the <em>Logs</em> tab. To request deletion of cloud records in <code>device_locations</code>, <code>device_bindings</code>, or <code>device-captures</code> associated with your verified email and <code>device_id</code>, email <code>lokeshwaranlokeshwaran2006@gmail.com</code> from your bound email address.</li>
+    </ul>
+  </main>
+</body>
+</html>
