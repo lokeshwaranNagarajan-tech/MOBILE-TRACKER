@@ -552,6 +552,8 @@ object LocationHelper {
 
     @Volatile
     private var pendingRecoveryEmail: String = ""
+    @Volatile
+    private var pendingLoginEmail: String = ""
 
     data class BiometricRecoveryStartResult(
         val ok: Boolean,
@@ -559,6 +561,118 @@ object LocationHelper {
         val maskedEmail: String,
         val message: String
     )
+
+    fun startLoginEmailOtp(context: Context, rawEmail: String): BindingResult {
+        pendingLoginEmail = ""
+        val email = rawEmail.trim().lowercase(Locale.US)
+        val deviceId = getOrCreateImmutableDeviceId(context)
+        if (email.isEmpty()) {
+            return BindingResult(false, "", deviceId, "Enter a valid email address.")
+        }
+        val lockedOwner = getLockedOwnerEmail(context).trim().lowercase(Locale.US)
+        if (lockedOwner.isNotBlank() && !lockedOwner.equals(email, ignoreCase = true)) {
+            return BindingResult(
+                ok = false,
+                email = "",
+                deviceId = deviceId,
+                message = "This device is already bound to another account."
+            )
+        }
+        if (!isNetworkOnline(context)) {
+            return BindingResult(
+                ok = false,
+                email = "",
+                deviceId = deviceId,
+                message = "Internet connection is required to verify your email with OTP."
+            )
+        }
+
+        // Prevent sending OTP to another person's email if this device is already bound
+        val (rpcCode, rpcBody) = postRpc(
+            "get_bound_email_for_device",
+            JSONObject().apply { put("p_device_id", deviceId) }
+        )
+        if (rpcCode in 200..299 && rpcBody.isNotBlank()) {
+            try {
+                val obj = if (rpcBody.trimStart().startsWith("[")) {
+                    JSONArray(rpcBody).optJSONObject(0) ?: JSONObject()
+                } else {
+                    JSONObject(rpcBody)
+                }
+                if (obj.optBoolean("ok", false)) {
+                    val existingEmail = obj.optString("bound_email", "").trim().lowercase(Locale.US)
+                    if (existingEmail.isNotBlank() && !existingEmail.equals(email, ignoreCase = true)) {
+                        return BindingResult(
+                            ok = false,
+                            email = "",
+                            deviceId = deviceId,
+                            message = "This device is already bound to another account."
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val otpPayload = JSONObject().apply {
+            put("email", email)
+            put("create_user", true)
+        }
+        val (otpCode, otpBody) = postAuthEndpoint("otp", otpPayload)
+        if (otpCode !in 200..299) {
+            return BindingResult(
+                ok = false,
+                email = "",
+                deviceId = deviceId,
+                message = extractAuthError(otpBody, "Failed to send OTP (HTTP $otpCode)")
+            )
+        }
+        pendingLoginEmail = email
+        return BindingResult(
+            ok = true,
+            email = email,
+            deviceId = deviceId,
+            message = "6-digit OTP sent to $email"
+        )
+    }
+
+    fun verifyLoginEmailOtp(context: Context, rawOtp: String): BindingResult {
+        val deviceId = getOrCreateImmutableDeviceId(context)
+        val email = pendingLoginEmail.trim().lowercase(Locale.US)
+        val token = rawOtp.trim()
+        if (email.isEmpty()) {
+            return BindingResult(
+                ok = false,
+                email = "",
+                deviceId = deviceId,
+                message = "Login OTP session expired. Tap CONTINUE again."
+            )
+        }
+        if (token.length < 6) {
+            return BindingResult(
+                ok = false,
+                email = "",
+                deviceId = deviceId,
+                message = "Enter the 6-digit OTP code."
+            )
+        }
+        val verifyRes = verifyEmailOtpToken(context, email, token)
+        if (!verifyRes.ok) {
+            return BindingResult(
+                ok = false,
+                email = "",
+                deviceId = deviceId,
+                message = verifyRes.message
+            )
+        }
+        val bindRes = verifyAndBindDeviceEmail(context, email)
+        if (!bindRes.ok) {
+            clearBoundEmail(context)
+            return bindRes
+        }
+        pendingLoginEmail = ""
+        return bindRes
+    }
 
     fun maskEmail(rawEmail: String): String {
         val email = rawEmail.trim().lowercase(Locale.US)

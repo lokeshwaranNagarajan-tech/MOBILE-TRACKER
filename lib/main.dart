@@ -427,19 +427,49 @@ class _RootSentinelShellState extends State<RootSentinelShell>
       _loginError = null;
     });
     try {
-      final resRaw = await _nativeChannel.invokeMethod<dynamic>(
-        'loginWithSingleGoogleEmail',
+      final startRaw = await _nativeChannel.invokeMethod<dynamic>(
+        'startLoginEmailOtp',
         {'email': input},
       );
-      final res = resRaw is Map ? resRaw : const <dynamic, dynamic>{};
-      final ok = res['ok'] == true;
-      final email = res['email']?.toString() ?? '';
-      final devId = res['deviceId']?.toString() ?? '';
-      final isFirstReg = res['isFirstRegistration'] == true;
-      final msg = res['message']?.toString() ?? '';
+      final startRes = startRaw is Map ? startRaw : const <dynamic, dynamic>{};
+      final sentOk = startRes['ok'] == true;
+      final devId = startRes['deviceId']?.toString() ?? '';
+      final sentMsg = startRes['message']?.toString() ?? '';
       if (!mounted) return;
       if (devId.isNotEmpty) {
         setState(() => _deviceId = devId);
+      }
+      if (!sentOk) {
+        final err = sentMsg.isNotEmpty
+            ? sentMsg
+            : 'Unable to send Email OTP for this account.';
+        setState(() {
+          _isLoggedIn = false;
+          _loginError = err;
+        });
+        _showSnack(err);
+        return;
+      }
+      _showSnack(sentMsg.isNotEmpty ? sentMsg : '6-digit OTP sent to $input');
+      setState(() => _busy = false);
+
+      final res = await showDialog<Map<String, dynamic>>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _LoginOtpDialog(
+          nativeChannel: _nativeChannel,
+          email: input,
+          onSnack: _showSnack,
+        ),
+      );
+      if (!mounted || res == null) return;
+      final ok = res['ok'] == true;
+      final email = res['email']?.toString() ?? '';
+      final verifiedDevId = res['deviceId']?.toString() ?? '';
+      final isFirstReg = res['isFirstRegistration'] == true;
+      final msg = res['message']?.toString() ?? '';
+      if (verifiedDevId.isNotEmpty) {
+        setState(() => _deviceId = verifiedDevId);
       }
       if (ok && email.isNotEmpty) {
         // Require phone fingerprint/pattern/PIN/password to complete & lock registration
@@ -476,7 +506,7 @@ class _RootSentinelShellState extends State<RootSentinelShell>
             await _nativeChannel.invokeMethod<dynamic>('pollDeviceCommands');
           } catch (_) {}
         }
-        _showSnack(msg.isNotEmpty ? msg : 'Logged in');
+        _showSnack(msg.isNotEmpty ? msg : 'Logged in with verified Email OTP');
       } else {
         final err = msg.isNotEmpty
             ? msg
@@ -2578,6 +2608,182 @@ class _ForgotMailDialogState extends State<_ForgotMailDialog> {
             onPressed: _busy ? null : _verifyOtpAndLogin,
             child: Text(_busy ? 'VERIFYING...' : 'VERIFY & LOGIN'),
           ),
+      ],
+    );
+  }
+}
+
+class _LoginOtpDialog extends StatefulWidget {
+  final MethodChannel nativeChannel;
+  final String email;
+  final void Function(String msg) onSnack;
+
+  const _LoginOtpDialog({
+    required this.nativeChannel,
+    required this.email,
+    required this.onSnack,
+  });
+
+  @override
+  State<_LoginOtpDialog> createState() => _LoginOtpDialogState();
+}
+
+class _LoginOtpDialogState extends State<_LoginOtpDialog> {
+  final TextEditingController _otpCtrl = TextEditingController();
+  bool _busy = false;
+  bool _closing = false;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _otpCtrl.dispose();
+    super.dispose();
+  }
+
+  void _safePop([Map<String, dynamic>? payload]) {
+    if (_closing || !mounted) return;
+    _closing = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop(payload);
+    });
+  }
+
+  Future<void> _resendOtp() async {
+    if (_busy || _closing) return;
+    setState(() {
+      _busy = true;
+      _errorText = null;
+    });
+    try {
+      final raw = await widget.nativeChannel.invokeMethod<dynamic>(
+        'startLoginEmailOtp',
+        {'email': widget.email},
+      );
+      final res = raw is Map ? raw : const <dynamic, dynamic>{};
+      final ok = res['ok'] == true;
+      final msg = res['message']?.toString() ?? 'Failed to resend OTP.';
+      if (!mounted || _closing) return;
+      if (!ok) {
+        setState(() => _errorText = msg);
+      }
+      widget.onSnack(msg);
+    } catch (e) {
+      final msg = e is PlatformException
+          ? (e.message ?? 'Failed to resend OTP')
+          : 'Failed to resend OTP';
+      if (mounted && !_closing) setState(() => _errorText = msg);
+      widget.onSnack(msg);
+    } finally {
+      if (mounted && !_closing) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _verifyOtp() async {
+    final otp = _otpCtrl.text.trim();
+    if (otp.length < 6) {
+      const msg = 'Enter the 6-digit OTP code from your email.';
+      setState(() => _errorText = msg);
+      widget.onSnack(msg);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _errorText = null;
+    });
+    try {
+      final raw = await widget.nativeChannel.invokeMethod<dynamic>(
+        'verifyLoginEmailOtp',
+        {'otp': otp},
+      );
+      final res = raw is Map ? raw : const <dynamic, dynamic>{};
+      final ok = res['ok'] == true;
+      final msg = res['message']?.toString() ?? 'Invalid or expired OTP code.';
+      if (!mounted || _closing) return;
+      if (ok) {
+        _safePop({
+          'ok': true,
+          'email': res['email']?.toString() ?? widget.email,
+          'deviceId': res['deviceId']?.toString() ?? '',
+          'isFirstRegistration': res['isFirstRegistration'] == true,
+          'message': msg,
+        });
+      } else {
+        setState(() => _errorText = msg);
+        widget.onSnack(msg);
+      }
+    } catch (e) {
+      final msg = e is PlatformException
+          ? (e.message ?? 'OTP verification failed')
+          : 'OTP verification failed';
+      if (!mounted || _closing) return;
+      setState(() => _errorText = msg);
+      widget.onSnack(msg);
+    } finally {
+      if (mounted && !_closing) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFF0E1629),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0x4400E5FF)),
+      ),
+      title: const Text(
+        'Verify Email OTP',
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Enter the 6-digit code sent to ${widget.email}. Verifying OTP enables authenticated web remote commands immediately.',
+            style: const TextStyle(fontSize: 12, color: Colors.white70),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _otpCtrl,
+            enabled: !_busy && !_closing,
+            keyboardType: TextInputType.number,
+            maxLength: 6,
+            decoration: InputDecoration(
+              labelText: '6-Digit OTP Code',
+              hintText: '123456',
+              counterText: '',
+              filled: true,
+              fillColor: const Color(0xFF070C17),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              isDense: true,
+            ),
+          ),
+          if (_errorText != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _errorText!,
+              style: const TextStyle(fontSize: 11.5, color: Colors.redAccent),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: (_busy || _closing) ? null : () => _safePop(),
+          child: const Text('CANCEL'),
+        ),
+        TextButton(
+          onPressed: (_busy || _closing) ? null : _resendOtp,
+          child: const Text('RESEND'),
+        ),
+        FilledButton(
+          onPressed: (_busy || _closing) ? null : _verifyOtp,
+          child: Text(_busy ? 'VERIFYING...' : 'VERIFY & CONTINUE'),
+        ),
       ],
     );
   }

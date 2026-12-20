@@ -707,6 +707,63 @@ class MainActivity : FlutterFragmentActivity() {
               mainHandler.post { result.success(email) }
             }
           }
+          "startLoginEmailOtp" -> {
+            val email = (call.argument<String>("email") ?: "").trim()
+            ioExecutor.execute {
+              val devId = getOrCreateDeviceId(applicationContext)
+              val response: Map<String, Any> = if (email.isEmpty() || !isValidEmail(email)) {
+                mapOf(
+                  "ok" to false,
+                  "email" to "",
+                  "deviceId" to devId,
+                  "message" to "Enter a valid email address"
+                )
+              } else {
+                val otpRes = LocationHelper.startLoginEmailOtp(applicationContext, email)
+                mapOf(
+                  "ok" to otpRes.ok,
+                  "email" to otpRes.email,
+                  "deviceId" to otpRes.deviceId,
+                  "message" to otpRes.message
+                )
+              }
+              mainHandler.post { result.success(response) }
+            }
+          }
+          "verifyLoginEmailOtp" -> {
+            val token = (call.argument<String>("otp") ?: "").trim()
+            ioExecutor.execute {
+              val lockedOwner = LocationHelper.getLockedOwnerEmail(applicationContext)
+              val activeExisting = prefs.getString(KEY_BOUND_EMAIL, "") ?: ""
+              val isFirstRegistration = activeExisting.ifBlank { lockedOwner }.isEmpty()
+              val res = LocationHelper.verifyLoginEmailOtp(applicationContext, token)
+              if (res.ok) {
+                prefs.edit().putString(KEY_BOUND_EMAIL, res.email).apply()
+                LocationHelper.recordAndSyncEvent(
+                  applicationContext,
+                  "AUTH_LOGIN",
+                  "Email OTP verified & bound ${res.email} to ${res.deviceId}"
+                )
+                appendLog("Email OTP verified & bound: ${res.email} | DeviceID: ${res.deviceId}")
+                if (BuildConfig.IS_FULL_ADMIN) {
+                  FlavorAdminBridge.ensureCommandSyncScheduled(applicationContext)
+                  FlavorAdminBridge.startForegroundCommandPolling(applicationContext)
+                  FlavorAdminBridge.pollAndExecuteDeviceCommands(applicationContext)
+                }
+              }
+              mainHandler.post {
+                result.success(
+                  mapOf(
+                    "ok" to res.ok,
+                    "email" to res.email,
+                    "deviceId" to res.deviceId,
+                    "isFirstRegistration" to isFirstRegistration,
+                    "message" to res.message
+                  )
+                )
+              }
+            }
+          }
           "loginWithSingleGoogleEmail" -> {
             val email = (call.argument<String>("email") ?: "").trim()
             ioExecutor.execute {

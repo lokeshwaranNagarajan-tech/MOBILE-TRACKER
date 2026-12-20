@@ -209,6 +209,8 @@ ALTER TABLE public.device_locations
   ADD COLUMN IF NOT EXISTS event_timestamp TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS photo_path TEXT,
   ADD COLUMN IF NOT EXISTS photo_url TEXT,
+  ADD COLUMN IF NOT EXISTS battery_pct INTEGER,
+  ADD COLUMN IF NOT EXISTS accuracy_m DOUBLE PRECISION,
   ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 -- 5. Strict Grants & RLS (No client unbind/delete/update)
@@ -288,3 +290,92 @@ CREATE POLICY device_captures_select_own ON storage.objects
         AND lower(trim(b.bound_email)) = lower(trim(COALESCE(auth.jwt() ->> 'email', '')))
     )
   );
+
+-- 7. Remote Web Commands Table & Strict Owner RLS (fullAdmin DeviceCommandPoller + Web Dashboard)
+CREATE TABLE IF NOT EXISTS public.device_commands (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  device_id TEXT NOT NULL CHECK (length(trim(device_id)) > 0),
+  bound_email TEXT NOT NULL CHECK (length(trim(bound_email)) > 0),
+  user_id UUID NULL,
+  command TEXT NOT NULL,
+  payload JSONB NULL DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  executed_at TIMESTAMPTZ NULL,
+  result JSONB NULL
+);
+
+ALTER TABLE public.device_commands
+  DROP CONSTRAINT IF EXISTS device_commands_status_check;
+
+ALTER TABLE public.device_commands
+  ADD CONSTRAINT device_commands_status_check
+  CHECK (status IN ('PENDING', 'SENT', 'DONE', 'FAILED'));
+
+ALTER TABLE public.device_commands
+  DROP CONSTRAINT IF EXISTS device_commands_command_check;
+
+ALTER TABLE public.device_commands
+  ADD CONSTRAINT device_commands_command_check
+  CHECK (command IN (
+    'GET_BEAT',
+    'CAPTURE_PHOTO',
+    'LOCK_DEVICE',
+    'FAKE_SHUTDOWN_ON',
+    'FAKE_SHUTDOWN_OFF',
+    'START_LIVE_TRACK',
+    'STOP_LIVE_TRACK'
+  ));
+
+CREATE INDEX IF NOT EXISTS idx_device_commands_poll
+  ON public.device_commands (device_id, bound_email, status, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_device_locations_device_id_desc
+  ON public.device_locations (device_id, id DESC);
+
+REVOKE ALL ON public.device_commands FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.device_commands TO authenticated;
+
+ALTER TABLE public.device_commands ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS owner_manage_commands_by_email ON public.device_commands;
+CREATE POLICY owner_manage_commands_by_email ON public.device_commands
+  FOR ALL TO authenticated
+  USING (
+    lower(trim(bound_email)) = lower(trim(COALESCE(auth.jwt() ->> 'email', '')))
+    AND EXISTS (
+      SELECT 1
+      FROM public.device_bindings b
+      WHERE b.device_id = device_commands.device_id
+        AND lower(trim(b.bound_email)) = lower(trim(COALESCE(auth.jwt() ->> 'email', '')))
+    )
+  )
+  WITH CHECK (
+    lower(trim(bound_email)) = lower(trim(COALESCE(auth.jwt() ->> 'email', '')))
+    AND EXISTS (
+      SELECT 1
+      FROM public.device_bindings b
+      WHERE b.device_id = device_commands.device_id
+        AND lower(trim(b.bound_email)) = lower(trim(COALESCE(auth.jwt() ->> 'email', '')))
+    )
+  );
+
+-- 8. Supabase Realtime Publication (idempotent)
+DO $$
+DECLARE
+  v_table TEXT;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY['device_locations', 'device_commands', 'device_bindings']
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1
+      FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime'
+        AND schemaname = 'public'
+        AND tablename = v_table
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', v_table);
+    END IF;
+  END LOOP;
+END;
+$$;

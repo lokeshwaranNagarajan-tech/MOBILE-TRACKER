@@ -3,506 +3,480 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recovery Sentinel — Secure Web Tracking Dashboard</title>
+  <meta name="description" content="Recovery Sentinel — Secure remote anti-theft tracking, live map, photo capture gallery, and remote command dashboard." />
+  <meta name="theme-color" content="#060911" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://unpkg.com https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org https://server.arcgisonline.com https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self' data:; base-uri 'self'; form-action 'self';"
+  />
+  <title>Recovery Sentinel — Command &amp; Tracking Dashboard</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2300e5ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3Ccircle cx='12' cy='11' r='2.5' fill='%2300e676' stroke='none'/%3E%3C/svg%3E"
+  />
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
     crossorigin=""
   />
-  <style>
-    :root {
-      --bg: #060911;
-      --surface: #0d1424;
-      --surface-2: #080e1b;
-      --border: rgba(0, 229, 255, 0.2);
-      --border-soft: rgba(255, 255, 255, 0.08);
-      --cyan: #00e5ff;
-      --green: #00e676;
-      --amber: #ffab40;
-      --red: #ff5252;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: radial-gradient(circle at top, #0c1730 0%, var(--bg) 55%);
-      color: var(--text);
-      min-height: 100vh;
-    }
-
-    .hidden { display: none !important; }
-
-    /* Auth View */
-    .auth-wrap {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-    }
-
-    .auth-card {
-      width: 100%;
-      max-width: 430px;
-      background: rgba(13, 20, 36, 0.94);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 28px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-    }
-
-    .brand-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 1px;
-      color: var(--cyan);
-      background: rgba(0, 229, 255, 0.1);
-      border: 1px solid rgba(0, 229, 255, 0.25);
-      padding: 5px 10px;
-      border-radius: 999px;
-      margin-bottom: 14px;
-    }
-
-    .auth-card h1 {
-      font-size: 22px;
-      font-weight: 800;
-      margin-bottom: 6px;
-    }
-
-    .auth-card p {
-      font-size: 13px;
-      color: var(--muted);
-      line-height: 1.5;
-      margin-bottom: 20px;
-    }
-
-    .field-label {
-      display: block;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--muted);
-      margin-bottom: 6px;
-    }
-
-    input[type="email"],
-    input[type="text"],
-    select {
-      width: 100%;
-      background: var(--surface-2);
-      border: 1px solid var(--border-soft);
-      color: var(--text);
-      border-radius: 11px;
-      padding: 12px 14px;
-      font-size: 14px;
-      outline: none;
-      transition: border-color 0.2s;
-    }
-
-    input:focus, select:focus {
-      border-color: var(--cyan);
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      border: none;
-      border-radius: 11px;
-      padding: 11px 16px;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: opacity 0.15s, transform 0.1s;
-    }
-
-    .btn:active { transform: scale(0.98); }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-
-    .btn-primary {
-      width: 100%;
-      background: var(--cyan);
-      color: #03111c;
-      margin-top: 14px;
-    }
-
-    .btn-outline {
-      background: transparent;
-      color: var(--cyan);
-      border: 1px solid var(--border);
-    }
-
-    .btn-danger {
-      background: rgba(255, 82, 82, 0.14);
-      color: #ff8a80;
-      border: 1px solid rgba(255, 82, 82, 0.35);
-    }
-
-    .btn-sm {
-      padding: 6px 10px;
-      font-size: 11.5px;
-      border-radius: 8px;
-    }
-
-    .status-banner {
-      margin-top: 14px;
-      padding: 10px 12px;
-      border-radius: 10px;
-      font-size: 12.5px;
-      line-height: 1.4;
-    }
-
-    .status-error {
-      background: rgba(255, 82, 82, 0.12);
-      border: 1px solid rgba(255, 82, 82, 0.4);
-      color: #ff8a80;
-    }
-
-    .status-ok {
-      background: rgba(0, 230, 118, 0.12);
-      border: 1px solid rgba(0, 230, 118, 0.35);
-      color: var(--green);
-    }
-
-    /* Dashboard Layout */
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 500;
-      background: rgba(8, 14, 27, 0.92);
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid var(--border-soft);
-      padding: 12px 20px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    .topbar-left {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .topbar-title {
-      font-size: 15px;
-      font-weight: 800;
-      letter-spacing: 0.8px;
-    }
-
-    .topbar-email {
-      font-size: 12px;
-      color: var(--cyan);
-    }
-
-    .topbar-actions {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .toggle-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--muted);
-      background: var(--surface);
-      border: 1px solid var(--border-soft);
-      padding: 7px 11px;
-      border-radius: 10px;
-      cursor: pointer;
-    }
-
-    .main-container {
-      max-width: 1240px;
-      margin: 0 auto;
-      padding: 20px;
-      display: grid;
-      grid-template-columns: 350px 1fr;
-      gap: 18px;
-    }
-
-    @media (max-width: 960px) {
-      .main-container {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border-soft);
-      border-radius: 18px;
-      padding: 16px;
-    }
-
-    .card-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 12px;
-    }
-
-    .card-title {
-      font-size: 12.5px;
-      font-weight: 800;
-      letter-spacing: 0.8px;
-      color: var(--cyan);
-      text-transform: uppercase;
-    }
-
-    .device-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      margin-top: 12px;
-    }
-
-    .device-card {
-      background: var(--surface-2);
-      border: 1px solid var(--border-soft);
-      border-radius: 14px;
-      padding: 12px;
-      cursor: pointer;
-      transition: border-color 0.2s, background 0.2s;
-    }
-
-    .device-card.active {
-      border-color: var(--cyan);
-      background: rgba(0, 229, 255, 0.06);
-    }
-
-    .device-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 6px;
-    }
-
-    .device-model {
-      font-size: 14px;
-      font-weight: 700;
-    }
-
-    .pill {
-      font-size: 10px;
-      font-weight: 800;
-      padding: 3px 8px;
-      border-radius: 999px;
-      letter-spacing: 0.4px;
-    }
-
-    .pill-green {
-      background: rgba(0, 230, 118, 0.14);
-      color: var(--green);
-      border: 1px solid rgba(0, 230, 118, 0.35);
-    }
-
-    .pill-cyan {
-      background: rgba(0, 229, 255, 0.14);
-      color: var(--cyan);
-      border: 1px solid rgba(0, 229, 255, 0.35);
-    }
-
-    .pill-amber {
-      background: rgba(255, 171, 64, 0.14);
-      color: var(--amber);
-      border: 1px solid rgba(255, 171, 64, 0.35);
-    }
-
-    .pill-red {
-      background: rgba(255, 82, 82, 0.14);
-      color: #ff8a80;
-      border: 1px solid rgba(255, 82, 82, 0.35);
-    }
-
-    .mono-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 11.5px;
-      color: #cbd5e1;
-      background: rgba(255, 255, 255, 0.03);
-      padding: 6px 8px;
-      border-radius: 8px;
-      margin: 6px 0;
-      word-break: break-all;
-    }
-
-    .device-meta {
-      font-size: 11px;
-      color: var(--muted);
-    }
-
-    .right-col {
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-    }
-
-    #map {
-      width: 100%;
-      height: 360px;
-      border-radius: 14px;
-      border: 1px solid var(--border-soft);
-      background: #070b14;
-    }
-
-    .map-meta {
-      margin-top: 10px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      font-size: 12.5px;
-      color: var(--muted);
-    }
-
-    .events-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      max-height: 440px;
-      overflow-y: auto;
-      padding-right: 4px;
-    }
-
-    .event-item {
-      background: var(--surface-2);
-      border: 1px solid var(--border-soft);
-      border-radius: 12px;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .event-row-top {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .event-time {
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-
-    .event-details {
-      font-size: 12px;
-      color: #cbd5e1;
-      line-height: 1.45;
-    }
-
-    .maps-link {
-      color: var(--cyan);
-      text-decoration: none;
-      font-size: 12px;
-      font-weight: 700;
-    }
-
-    .maps-link:hover { text-decoration: underline; }
-  </style>
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- LOGIN VIEW -->
+  <!-- ================= AUTH VIEW ================= -->
   <section id="auth-section" class="auth-wrap">
     <div class="auth-card">
-      <div class="brand-badge">RECOVERY SENTINEL • ZERO-LEAK RLS</div>
-      <h1>Secure Device Tracker</h1>
-      <p>Sign in with your registered Google Email and 6-digit OTP to view only your bound devices and live GPS history.</p>
+      <div class="auth-logo-row">
+        <div class="logo-mark" aria-hidden="true">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <circle cx="12" cy="11" r="2.2" fill="#00e676" stroke="none"></circle>
+          </svg>
+        </div>
+        <span class="brand-badge">RECOVERY SENTINEL &bull; RLS PROTECTED</span>
+      </div>
 
-      <div id="step-email">
+      <h1>Command Dashboard</h1>
+      <p class="auth-subtitle">
+        Sign in with your bound email and 6-digit OTP to locate devices, view captured photos, and dispatch remote commands.
+      </p>
+
+      <form id="form-email" novalidate>
         <label class="field-label" for="login-email">Registered Google Email</label>
-        <input id="login-email" type="email" placeholder="you@gmail.com" autocomplete="email" />
-        <button id="btn-send-otp" class="btn btn-primary" onclick="sendOtp()">Send 6-Digit OTP</button>
-      </div>
+        <input
+          id="login-email"
+          type="email"
+          placeholder="you@gmail.com"
+          autocomplete="email"
+          required
+        />
+        <div class="auth-actions">
+          <button id="btn-send-otp" type="submit" class="btn btn-primary btn-block">
+            Send 6-Digit OTP
+          </button>
+        </div>
+      </form>
 
-      <div id="step-otp" class="hidden">
-        <label class="field-label" for="login-otp">6-Digit Email OTP</label>
-        <input id="login-otp" type="text" inputmode="numeric" maxlength="6" placeholder="123456" />
-        <button id="btn-verify-otp" class="btn btn-primary" onclick="verifyOtp()">Verify OTP &amp; Open Dashboard</button>
-        <button class="btn btn-outline" style="width:100%;margin-top:8px;" onclick="resetOtpFlow()">Use Another Email</button>
-      </div>
+      <form id="form-otp" class="hidden" novalidate>
+        <label class="field-label" for="login-otp">6-Digit Verification Code</label>
+        <input
+          id="login-otp"
+          class="otp-input"
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength="6"
+          placeholder="000000"
+          required
+        />
+        <p id="otp-sent-hint" class="field-hint"></p>
+        <div class="auth-actions">
+          <button id="btn-verify-otp" type="submit" class="btn btn-primary btn-block">
+            Verify OTP &amp; Open Dashboard
+          </button>
+          <div class="auth-row-split">
+            <button id="btn-resend-otp" type="button" class="btn btn-ghost" disabled>
+              Resend OTP
+            </button>
+            <button id="btn-reset-otp" type="button" class="btn btn-outline">
+              Change Email
+            </button>
+          </div>
+        </div>
+      </form>
 
-      <div id="auth-status" class="status-banner hidden"></div>
+      <div id="auth-status" class="status-banner hidden" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="auth-footer">
+      Zero-leak Row-Level Security &bull;
+      <a id="auth-privacy-link" href="https://lokeshwarannagarajan-tech.github.io/recovery-sentinel-privacy/privacy-policy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
     </div>
   </section>
 
-  <!-- DASHBOARD VIEW -->
+  <!-- ================= DASHBOARD VIEW ================= -->
   <section id="dashboard-section" class="hidden">
     <header class="topbar">
       <div class="topbar-left">
+        <div class="logo-mark" aria-hidden="true">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <circle cx="12" cy="11" r="2.2" fill="#00e676" stroke="none"></circle>
+          </svg>
+        </div>
         <div>
           <div class="topbar-title">RECOVERY SENTINEL</div>
           <div id="user-email-label" class="topbar-email"></div>
         </div>
       </div>
+
       <div class="topbar-actions">
+        <span id="realtime-badge" class="pill pill-muted" title="Realtime connection status">
+          <span class="dot"></span>
+          <span id="realtime-badge-text">CONNECTING</span>
+        </span>
         <label class="toggle-pill">
-          <input id="auto-refresh-toggle" type="checkbox" checked onchange="toggleAutoRefresh()" />
+          <input id="auto-refresh-toggle" type="checkbox" checked />
           Auto-refresh (15s)
         </label>
-        <button class="btn btn-outline btn-sm" onclick="refreshAll()">Refresh Now</button>
-        <button class="btn btn-danger btn-sm" onclick="signOut()">Sign Out</button>
+        <button id="btn-refresh" type="button" class="btn btn-outline btn-sm">Refresh</button>
+        <button id="btn-sign-out" type="button" class="btn btn-danger btn-sm">Sign Out</button>
       </div>
     </header>
 
     <main class="main-container">
-      <!-- LEFT: BOUND DEVICES -->
-      <aside class="card">
-        <div class="card-header">
-          <span class="card-title">Bound Devices</span>
-          <span id="device-count-pill" class="pill pill-cyan">0</span>
+      <!-- LEFT SIDEBAR: BOUND DEVICES -->
+      <aside class="sidebar">
+        <section class="card">
+          <div class="card-header">
+            <span class="card-title">Bound Devices</span>
+            <span id="device-count-pill" class="pill pill-cyan">0</span>
+          </div>
+
+          <div id="devices-error" class="status-banner status-error inline hidden" role="alert"></div>
+
+          <label class="field-label" for="device-select">Active Device</label>
+          <select id="device-select"></select>
+
+          <div id="device-cards" class="device-list">
+            <div class="skeleton"></div>
+          </div>
+        </section>
+
+        <div class="sidebar-footer">
+          <a id="dash-privacy-link" href="https://lokeshwarannagarajan-tech.github.io/recovery-sentinel-privacy/privacy-policy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+          &bull;
+          <span id="last-sync-label">Not synced yet</span>
         </div>
-
-        <label class="field-label" for="device-select">Select Device</label>
-        <select id="device-select" onchange="onDeviceDropdownChange()"></select>
-
-        <div id="device-cards" class="device-list"></div>
       </aside>
 
-      <!-- RIGHT: LIVE MAP + EVENTS -->
-      <div class="right-col">
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">Latest GPS Location</span>
-            <span id="latest-tag-pill" class="pill pill-cyan">WAITING</span>
-          </div>
-          <div id="map"></div>
-          <div class="map-meta">
-            <span id="latest-coords-text">Select a device to inspect its latest GPS coordinates.</span>
-            <a id="latest-maps-link" class="maps-link hidden" target="_blank" rel="noopener noreferrer">Open in Google Maps &rarr;</a>
-          </div>
-        </div>
+      <!-- RIGHT WORKSPACE -->
+      <div class="workspace">
+        <div id="global-error-banner" class="status-banner status-error inline hidden" role="alert"></div>
 
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">Event &amp; Location History</span>
-            <span id="events-count-pill" class="pill pill-green">0 EVENTS</span>
+        <!-- HEALTH SUMMARY STRIP -->
+        <section class="health-grid" aria-label="Device status summary">
+          <div class="stat-card">
+            <div class="stat-label">Last Seen</div>
+            <div id="stat-last-seen" class="stat-value">&mdash;</div>
+            <div id="stat-last-seen-sub" class="stat-sub">No telemetry yet</div>
           </div>
-          <div id="events-list" class="events-list"></div>
-        </div>
+          <div class="stat-card">
+            <div class="stat-label">Tracking Mode</div>
+            <div id="stat-tracking" class="stat-value">&mdash;</div>
+            <div id="stat-tracking-sub" class="stat-sub">Waiting for status</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Battery</div>
+            <div id="stat-battery" class="stat-value">&mdash;</div>
+            <div id="stat-battery-sub" class="stat-sub">Reported on alerts</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Carrier &amp; SIMs</div>
+            <div id="stat-carrier" class="stat-value">&mdash;</div>
+            <div id="stat-sims-sub" class="stat-sub">No SIM data yet</div>
+          </div>
+        </section>
+
+        <!-- TAB BAR -->
+        <nav class="tab-bar" role="tablist" aria-label="Dashboard sections">
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="overview">
+            Overview &amp; Map
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="controls">
+            Controls
+            <span id="tab-pending-count" class="tab-count hidden">0</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="photos">
+            Photos
+            <span id="tab-photos-count" class="tab-count">0</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="history">
+            History
+            <span id="tab-events-count" class="tab-count">0</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="sms">
+            SMS Tools
+          </button>
+        </nav>
+
+        <!-- TAB 1: OVERVIEW & MAP -->
+        <section id="tab-overview" class="tab-panel" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="card-title">Live Location &amp; Movement Trail</span>
+                <div class="card-subtitle">Click trail points or history events to inspect coordinates.</div>
+              </div>
+              <span id="latest-tag-pill" class="pill pill-cyan">WAITING</span>
+            </div>
+
+            <div class="map-toolbar">
+              <div class="map-toolbar-group">
+                <div class="seg-group" role="group" aria-label="Map base layer">
+                  <button type="button" class="seg-btn active" data-layer="dark">Dark</button>
+                  <button type="button" class="seg-btn" data-layer="osm">Street</button>
+                  <button type="button" class="seg-btn" data-layer="sat">Satellite</button>
+                </div>
+                <label class="toggle-pill">
+                  <input id="trail-toggle" type="checkbox" checked />
+                  Show Trail
+                </label>
+                <select id="trail-limit" aria-label="Trail points limit" style="width:auto;padding:5px 8px;font-size:11.5px;">
+                  <option value="10">Last 10 fixes</option>
+                  <option value="25" selected>Last 25 fixes</option>
+                  <option value="50">Last 50 fixes</option>
+                  <option value="all">All loaded</option>
+                </select>
+              </div>
+              <div class="map-toolbar-group">
+                <button id="btn-center-latest" type="button" class="btn btn-ghost btn-xs">Center Latest</button>
+                <button id="btn-fit-trail" type="button" class="btn btn-ghost btn-xs">Fit Trail</button>
+              </div>
+            </div>
+
+            <div id="map"></div>
+
+            <div class="map-meta">
+              <span id="latest-coords-text">Select a device to inspect its latest GPS coordinates.</span>
+              <a id="latest-maps-link" class="maps-link hidden" target="_blank" rel="noopener noreferrer">Open in Google Maps &rarr;</a>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Quick Remote Actions</span>
+              <button type="button" class="btn btn-outline btn-xs" data-goto-tab="controls">All Controls &amp; Log &rarr;</button>
+            </div>
+            <div class="quick-actions-grid">
+              <button type="button" class="btn btn-primary" data-cmd="GET_BEAT">Get Location</button>
+              <button id="quick-live-btn" type="button" class="btn btn-success" data-cmd="START_LIVE_TRACK">Start 30s Track</button>
+              <button type="button" class="btn btn-outline" data-cmd="CAPTURE_PHOTO">Capture Photo</button>
+              <button type="button" class="btn btn-danger" data-cmd="LOCK_DEVICE">Lock Device</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Recent Activity</span>
+              <button type="button" class="btn btn-outline btn-xs" data-goto-tab="history">View Full History &rarr;</button>
+            </div>
+            <div id="recent-events-list" class="events-list">
+              <div class="skeleton"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: CONTROLS & COMMANDS -->
+        <section id="tab-controls" class="tab-panel hidden" role="tabpanel">
+          <div class="card card-accent">
+            <div class="card-header">
+              <div>
+                <span class="card-title">Remote Device Commands</span>
+                <div class="card-subtitle">Dispatches rows to <code class="mono">public.device_commands</code> for <code class="mono">fullAdmin</code> devices.</div>
+              </div>
+              <span class="pill pill-cyan">7 COMMANDS</span>
+            </div>
+
+            <div id="cmd-auth-notice" class="status-banner status-info inline">
+              <strong>Note:</strong> Remote commands require the phone to be signed in via <strong>Forgot Mail / Recover Account</strong> (Email OTP JWT session). If a command stays <code class="mono">PENDING</code>, confirm the phone has internet and is not running <code class="mono">ANON_KEY_ONLY</code>.
+            </div>
+
+            <div class="command-sections">
+              <div class="cmd-group">
+                <div class="cmd-group-title">Tracking &amp; Location</div>
+                <p class="cmd-desc">Request a single GPS/SIM snapshot or toggle continuous 30-second live tracking beats.</p>
+                <div class="cmd-stack">
+                  <button type="button" class="btn btn-primary btn-block" data-cmd="GET_BEAT">Get Location Beat Now</button>
+                  <button type="button" class="btn btn-success btn-block" data-cmd="START_LIVE_TRACK">Start Live Tracking (30s)</button>
+                  <button type="button" class="btn btn-amber btn-block" data-cmd="STOP_LIVE_TRACK">Stop Live Tracking</button>
+                </div>
+              </div>
+
+              <div class="cmd-group">
+                <div class="cmd-group-title">Camera Capture</div>
+                <p class="cmd-desc">Triggers front camera JPEG capture, uploads to <code class="mono">device-captures</code>, and emails the owner.</p>
+                <div class="cmd-stack">
+                  <button type="button" class="btn btn-outline btn-block" data-cmd="CAPTURE_PHOTO">Capture Front Photo</button>
+                </div>
+              </div>
+
+              <div class="cmd-group">
+                <div class="cmd-group-title">Lock &amp; Fake Shutdown</div>
+                <p class="cmd-desc">Engages Device Admin screen lock or the 5-minute DND blackout screen on the device.</p>
+                <div class="cmd-stack">
+                  <button type="button" class="btn btn-danger btn-block" data-cmd="LOCK_DEVICE">Lock Device Now</button>
+                  <button type="button" class="btn btn-danger btn-block" data-cmd="FAKE_SHUTDOWN_ON">Enable Fake Shutdown</button>
+                  <button type="button" class="btn btn-ghost btn-block" data-cmd="FAKE_SHUTDOWN_OFF">Disable Fake Shutdown</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="card-title">Command Queue &amp; Execution History</span>
+                <div class="card-subtitle">Tracks <code class="mono">PENDING &rarr; SENT &rarr; DONE / FAILED</code> in real time.</div>
+              </div>
+              <div class="map-toolbar-group">
+                <button id="btn-refresh-commands" type="button" class="btn btn-ghost btn-xs">Refresh</button>
+                <button id="btn-clear-finished-cmds" type="button" class="btn btn-danger btn-xs">Clear Finished</button>
+              </div>
+            </div>
+            <div id="commands-error" class="status-banner status-error inline hidden" role="alert"></div>
+            <div id="commands-list" class="commands-list">
+              <div class="empty-state"><strong>No remote commands yet</strong>Send an action above to queue your first command.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: PHOTOS -->
+        <section id="tab-photos" class="tab-panel hidden" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="card-title">Captured Front Photos</span>
+                <div class="card-subtitle">Photos uploaded to <code class="mono">device-captures</code> from SMS, RCS, Web, or TEST captures.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-xs" data-cmd="CAPTURE_PHOTO">Capture New Photo</button>
+            </div>
+            <div id="photos-grid" class="photos-grid"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: FULL HISTORY -->
+        <section id="tab-history" class="tab-panel hidden" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="card-title">Event &amp; Location History</span>
+                <div id="events-summary-sub" class="card-subtitle">Showing 0 events</div>
+              </div>
+              <span id="events-count-pill" class="pill pill-green">0 EVENTS</span>
+            </div>
+
+            <div class="filter-bar">
+              <div id="category-pills" class="filter-pills" role="group" aria-label="Event category filter">
+                <button type="button" class="filter-pill active" data-cat="all">All</button>
+                <button type="button" class="filter-pill" data-cat="gps">GPS / Beats</button>
+                <button type="button" class="filter-pill" data-cat="photos">Photos</button>
+                <button type="button" class="filter-pill" data-cat="sim">SIM &amp; Power</button>
+                <button type="button" class="filter-pill" data-cat="lock">Lock / Fake Shutdown</button>
+                <button type="button" class="filter-pill" data-cat="remote">Remote Commands</button>
+              </div>
+              <div class="filter-controls-row">
+                <input id="history-search" type="search" placeholder="Search event type, reason, carrier, coordinates..." />
+                <select id="history-date-range" aria-label="Date range">
+                  <option value="all">All Time</option>
+                  <option value="24h">Last 24 Hours</option>
+                  <option value="7d">Last 7 Days</option>
+                  <option value="30d">Last 30 Days</option>
+                </select>
+                <button id="btn-export-csv" type="button" class="btn btn-ghost btn-sm">Export CSV</button>
+                <button id="btn-export-json" type="button" class="btn btn-ghost btn-sm">Export JSON</button>
+              </div>
+            </div>
+
+            <div id="events-list" class="events-list"></div>
+
+            <div class="pagination-row">
+              <button id="btn-load-more" type="button" class="btn btn-outline hidden">Load Older Events</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: SMS FALLBACK & PF:i/N DECODER -->
+        <section id="tab-sms" class="tab-panel hidden" role="tabpanel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="card-title">Offline SMS / RCS Fallback Helper</span>
+                <div class="card-subtitle">Works when the lost device has no mobile data or Wi-Fi. Must be sent from a trusted Custom Number.</div>
+              </div>
+            </div>
+
+            <div style="max-width:340px;">
+              <label class="field-label" for="sms-target-phone">Target Device Phone Number (optional, saved locally)</label>
+              <input id="sms-target-phone" type="tel" placeholder="+919876543210" autocomplete="off" />
+              <p class="field-hint">Only stored in this browser to build <code class="mono">sms:</code> quick-launch links on mobile.</p>
+            </div>
+
+            <div id="sms-commands-grid" class="sms-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="card-title">Extreme Offline Photo SMS Decoder (PF:i/N)</span>
+                <div class="card-subtitle">Paste received <code class="mono">PF:1/N:...</code> SMS messages to reconstruct the 64&times;64 grayscale WEBP thumbnail locally in your browser.</div>
+              </div>
+              <span class="pill pill-purple">CLIENT-SIDE ONLY</span>
+            </div>
+
+            <label class="field-label" for="pf-input">Paste Raw SMS Chunks (any order, prefixes allowed)</label>
+            <textarea id="pf-input" placeholder="PF:1/4:UklGRiQAAABXRUJQ...&#10;PF:2/4:...&#10;PF:3/4:...&#10;PF:4/4:..."></textarea>
+
+            <div class="map-toolbar-group" style="margin-top:10px;">
+              <button id="btn-decode-pf" type="button" class="btn btn-primary btn-sm">Decode Thumbnail</button>
+              <button id="btn-clear-pf" type="button" class="btn btn-ghost btn-sm">Clear</button>
+              <a id="btn-download-pf" class="btn btn-success btn-sm hidden" download="sentinel-offline-thumb.webp">Download Image</a>
+            </div>
+
+            <div id="pf-status" class="status-banner hidden" role="status"></div>
+
+            <div id="pf-result" class="decoder-result hidden">
+              <div class="decoder-preview-box">
+                <img id="pf-preview-img" alt="Decoded offline SMS thumbnail" />
+              </div>
+              <div>
+                <div id="pf-progress-label" class="card-title" style="margin-bottom:4px;">0 / 0 Chunks</div>
+                <div class="progress-track">
+                  <div id="pf-progress-fill" class="progress-fill" style="width:0%;"></div>
+                </div>
+                <div id="pf-meta" class="device-meta" style="line-height:1.6;"></div>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </main>
   </section>
+
+  <!-- ================= CONFIRMATION MODAL ================= -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card">
+      <h3 id="confirm-title">Confirm Remote Action</h3>
+      <p id="confirm-message"></p>
+      <div class="modal-actions">
+        <button id="btn-confirm-cancel" type="button" class="btn btn-ghost">Cancel</button>
+        <button id="btn-confirm-ok" type="button" class="btn btn-danger-solid">Confirm &amp; Send</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PHOTO LIGHTBOX MODAL ================= -->
+  <div id="lightbox-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Captured photo preview">
+    <div class="lightbox-card">
+      <div class="lightbox-media">
+        <img id="lightbox-img" alt="Captured front photo" />
+      </div>
+      <div class="lightbox-footer">
+        <div id="lightbox-meta" class="device-meta"></div>
+        <div class="map-toolbar-group">
+          <button id="btn-lb-prev" type="button" class="btn btn-ghost btn-sm">&larr; Prev</button>
+          <button id="btn-lb-next" type="button" class="btn btn-ghost btn-sm">Next &rarr;</button>
+          <button id="btn-lb-map" type="button" class="btn btn-outline btn-sm">Show on Map</button>
+          <a id="btn-lb-open" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">Open Full</a>
+          <button id="btn-lb-close" type="button" class="btn btn-danger btn-sm">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= TOASTS ================= -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script
@@ -510,377 +484,7 @@
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
     crossorigin=""
   ></script>
-  <script>
-    const SUPABASE_URL = "https://trckepqllgfzirlwmudc.supabase.co";
-    const SUPABASE_ANON_KEY = "sb_publishable_rJXN_29vWYD0DA6cA5ed1g_YHnAUxRV";
-
-    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
-    let currentSession = null;
-    let boundDevices = [];
-    let selectedDeviceId = null;
-    const revealedIds = new Set();
-    let map = null;
-    let marker = null;
-    let autoRefreshTimer = null;
-    let pendingEmail = "";
-
-    function showAuthStatus(msg, isError) {
-      const el = document.getElementById("auth-status");
-      el.textContent = msg;
-      el.className = "status-banner " + (isError ? "status-error" : "status-ok");
-      el.classList.remove("hidden");
-    }
-
-    function hideAuthStatus() {
-      document.getElementById("auth-status").classList.add("hidden");
-    }
-
-    function maskDeviceId(id) {
-      if (!id) return "Unknown";
-      if (id.length <= 8) return "••••••••";
-      const prefix = id.startsWith("WD-") ? "WD-" : id.slice(0, 3);
-      return prefix + "•••••••" + id.slice(-4);
-    }
-
-    function escapeHtml(str) {
-      return String(str ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-    }
-
-    function tagClass(tag) {
-      const upper = String(tag || "").toUpperCase();
-      if (upper.includes("POWER_OFF") || upper.includes("SIM_CHANGE")) return "pill-red";
-      if (upper.includes("STOP")) return "pill-amber";
-      if (upper.includes("HEARTBEAT") || upper.includes("POWER_ON")) return "pill-green";
-      return "pill-cyan";
-    }
-
-    function formatTime(iso) {
-      if (!iso) return "Unknown time";
-      const d = new Date(iso);
-      return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString();
-    }
-
-    async function sendOtp() {
-      hideAuthStatus();
-      const email = document.getElementById("login-email").value.trim().toLowerCase();
-      if (!email || !email.includes("@")) {
-        showAuthStatus("Enter a valid registered Google email address.", true);
-        return;
-      }
-      const btn = document.getElementById("btn-send-otp");
-      btn.disabled = true;
-      btn.textContent = "Sending OTP...";
-      try {
-        const { error } = await sb.auth.signInWithOtp({ email });
-        if (error) {
-          showAuthStatus(error.message || "Failed to send OTP.", true);
-          return;
-        }
-        pendingEmail = email;
-        document.getElementById("step-email").classList.add("hidden");
-        document.getElementById("step-otp").classList.remove("hidden");
-        showAuthStatus("6-digit OTP sent to " + email + ". Check your inbox.", false);
-      } catch (e) {
-        showAuthStatus(e.message || "Network error sending OTP.", true);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Send 6-Digit OTP";
-      }
-    }
-
-    async function verifyOtp() {
-      hideAuthStatus();
-      const token = document.getElementById("login-otp").value.trim();
-      if (token.length < 6) {
-        showAuthStatus("Enter the 6-digit OTP code from your email.", true);
-        return;
-      }
-      const btn = document.getElementById("btn-verify-otp");
-      btn.disabled = true;
-      btn.textContent = "Verifying...";
-      try {
-        const { data, error } = await sb.auth.verifyOtp({
-          email: pendingEmail,
-          token,
-          type: "email"
-        });
-        if (error || !data?.session) {
-          showAuthStatus(error?.message || "Invalid or expired OTP code.", true);
-          return;
-        }
-        await enterDashboard(data.session);
-      } catch (e) {
-        showAuthStatus(e.message || "OTP verification failed.", true);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Verify OTP & Open Dashboard";
-      }
-    }
-
-    function resetOtpFlow() {
-      hideAuthStatus();
-      document.getElementById("login-otp").value = "";
-      document.getElementById("step-otp").classList.add("hidden");
-      document.getElementById("step-email").classList.remove("hidden");
-    }
-
-    async function signOut() {
-      stopAutoRefresh();
-      await sb.auth.signOut();
-      currentSession = null;
-      boundDevices = [];
-      selectedDeviceId = null;
-      revealedIds.clear();
-      document.getElementById("dashboard-section").classList.add("hidden");
-      document.getElementById("auth-section").classList.remove("hidden");
-      resetOtpFlow();
-    }
-
-    function ensureMap() {
-      if (map) return;
-      map = L.map("map").setView([20.5937, 78.9629], 4);
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: "&copy; OpenStreetMap contributors"
-      }).addTo(map);
-    }
-
-    async function enterDashboard(session) {
-      currentSession = session;
-      document.getElementById("auth-section").classList.add("hidden");
-      document.getElementById("dashboard-section").classList.remove("hidden");
-      document.getElementById("user-email-label").textContent = session.user?.email || "";
-      ensureMap();
-      setTimeout(() => map && map.invalidateSize(), 150);
-      await refreshAll();
-      toggleAutoRefresh();
-    }
-
-    async function refreshAll() {
-      if (!currentSession) return;
-      await fetchBoundDevices();
-      if (selectedDeviceId) {
-        await fetchDeviceLocations(selectedDeviceId);
-      }
-    }
-
-    async function fetchBoundDevices() {
-      const { data, error } = await sb
-        .from("device_bindings")
-        .select("id, device_id, bound_email, device_model, is_active, bound_at, updated_at")
-        .order("bound_at", { ascending: false });
-
-      if (error) {
-        console.error("device_bindings error:", error);
-        return;
-      }
-      boundDevices = data || [];
-      document.getElementById("device-count-pill").textContent = String(boundDevices.length);
-
-      if (!selectedDeviceId || !boundDevices.some((d) => d.device_id === selectedDeviceId)) {
-        selectedDeviceId = boundDevices[0]?.device_id || null;
-      }
-
-      renderDeviceSelector();
-      renderDeviceCards();
-    }
-
-    function renderDeviceSelector() {
-      const sel = document.getElementById("device-select");
-      sel.innerHTML = "";
-      if (boundDevices.length === 0) {
-        const opt = document.createElement("option");
-        opt.textContent = "No bound devices found";
-        opt.value = "";
-        sel.appendChild(opt);
-        return;
-      }
-      for (const dev of boundDevices) {
-        const opt = document.createElement("option");
-        opt.value = dev.device_id;
-        opt.textContent = `${dev.device_model || "Android"} (${maskDeviceId(dev.device_id)})`;
-        if (dev.device_id === selectedDeviceId) opt.selected = true;
-        sel.appendChild(opt);
-      }
-    }
-
-    function renderDeviceCards() {
-      const container = document.getElementById("device-cards");
-      if (boundDevices.length === 0) {
-        container.innerHTML = `<div class="device-meta">No devices bound to this account yet. Log in on the Recovery Sentinel Android app first.</div>`;
-        return;
-      }
-      container.innerHTML = boundDevices.map((dev) => {
-        const isSelected = dev.device_id === selectedDeviceId;
-        const isRevealed = revealedIds.has(dev.device_id);
-        const shownId = isRevealed ? dev.device_id : maskDeviceId(dev.device_id);
-        return `
-          <div class="device-card ${isSelected ? "active" : ""}" onclick="selectDevice('${escapeHtml(dev.device_id)}')">
-            <div class="device-top">
-              <span class="device-model">${escapeHtml(dev.device_model || "Android Device")}</span>
-              <span class="pill ${dev.is_active ? "pill-green" : "pill-amber"}">${dev.is_active ? "ACTIVE" : "INACTIVE"}</span>
-            </div>
-            <div class="mono-row">
-              <span>${escapeHtml(shownId)}</span>
-              <span style="display:flex;gap:6px;">
-                <button class="btn btn-outline btn-sm" onclick="event.stopPropagation(); toggleReveal('${escapeHtml(dev.device_id)}')">${isRevealed ? "Hide" : "Show"}</button>
-                <button class="btn btn-outline btn-sm" onclick="event.stopPropagation(); copyId('${escapeHtml(dev.device_id)}')">Copy</button>
-              </span>
-            </div>
-            <div class="device-meta">Bound: ${escapeHtml(formatTime(dev.bound_at))}</div>
-          </div>
-        `;
-      }).join("");
-    }
-
-    function toggleReveal(devId) {
-      if (revealedIds.has(devId)) revealedIds.delete(devId);
-      else revealedIds.add(devId);
-      renderDeviceCards();
-    }
-
-    async function copyId(devId) {
-      try {
-        await navigator.clipboard.writeText(devId);
-      } catch (_) {}
-    }
-
-    async function selectDevice(devId) {
-      selectedDeviceId = devId;
-      renderDeviceSelector();
-      renderDeviceCards();
-      await fetchDeviceLocations(devId);
-    }
-
-    async function onDeviceDropdownChange() {
-      const devId = document.getElementById("device-select").value;
-      if (devId) await selectDevice(devId);
-    }
-
-    async function fetchDeviceLocations(devId) {
-      const { data, error } = await sb
-        .from("device_locations")
-        .select("*")
-        .eq("device_id", devId)
-        .order("id", { ascending: false })
-        .limit(50);
-
-      const listEl = document.getElementById("events-list");
-      if (error) {
-        listEl.innerHTML = `<div class="status-banner status-error">${escapeHtml(error.message)}</div>`;
-        return;
-      }
-
-      const rows = data || [];
-      document.getElementById("events-count-pill").textContent = `${rows.length} EVENTS`;
-
-      const latestWithGps = rows.find((r) => typeof r.lat === "number" && typeof r.lon === "number");
-      updateMap(rows[0], latestWithGps);
-
-      if (rows.length === 0) {
-        listEl.innerHTML = `<div class="device-meta">No events recorded yet for ${escapeHtml(maskDeviceId(devId))}.</div>`;
-        return;
-      }
-
-      listEl.innerHTML = rows.map((row) => {
-        const tag = row.event_type || row.tag || "EVENT";
-        const ts = formatTime(row.event_timestamp || row.created_at);
-        const hasCoords = typeof row.lat === "number" && typeof row.lon === "number";
-        const coordsText = hasCoords ? `${row.lat.toFixed(5)}, ${row.lon.toFixed(5)}` : "GPS Unavailable";
-        const mapsUrl = hasCoords
-          ? (row.maps_url && row.maps_url.startsWith("http") ? row.maps_url : `https://maps.google.com/?q=${row.lat},${row.lon}`)
-          : "";
-        return `
-          <div class="event-item">
-            <div class="event-row-top">
-              <span class="pill ${tagClass(tag)}">${escapeHtml(tag)}</span>
-              <span class="event-time">${escapeHtml(ts)}</span>
-            </div>
-            <div class="event-details">
-              <div><strong>Location:</strong> ${escapeHtml(coordsText)}</div>
-              ${row.event_reason ? `<div><strong>Reason:</strong> ${escapeHtml(row.event_reason)}</div>` : ""}
-              <div><strong>Carrier:</strong> ${escapeHtml(row.carrier_summary || "Unknown")}</div>
-              <div><strong>SIMs:</strong> ${escapeHtml(row.sim_numbers_summary || "Unavailable")}</div>
-            </div>
-            ${mapsUrl ? `<a class="maps-link" href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer">Open in Google Maps &rarr;</a>` : ""}
-          </div>
-        `;
-      }).join("");
-    }
-
-    function updateMap(latestEvent, latestWithGps) {
-      ensureMap();
-      const tagPill = document.getElementById("latest-tag-pill");
-      const coordsText = document.getElementById("latest-coords-text");
-      const mapsLink = document.getElementById("latest-maps-link");
-
-      if (latestEvent) {
-        const label = latestEvent.event_type || latestEvent.tag || "EVENT";
-        tagPill.textContent = label;
-        tagPill.className = "pill " + tagClass(label);
-      } else {
-        tagPill.textContent = "NO DATA";
-        tagPill.className = "pill pill-cyan";
-      }
-
-      if (!latestWithGps) {
-        if (marker) {
-          map.removeLayer(marker);
-          marker = null;
-        }
-        coordsText.textContent = "No GPS fix reported yet for this device.";
-        mapsLink.classList.add("hidden");
-        return;
-      }
-
-      const lat = latestWithGps.lat;
-      const lon = latestWithGps.lon;
-      const ts = formatTime(latestWithGps.event_timestamp || latestWithGps.created_at);
-      const tag = latestWithGps.event_type || latestWithGps.tag || "GPS";
-      const url = latestWithGps.maps_url && latestWithGps.maps_url.startsWith("http")
-        ? latestWithGps.maps_url
-        : `https://maps.google.com/?q=${lat},${lon}`;
-
-      map.setView([lat, lon], 15);
-      if (marker) marker.setLatLng([lat, lon]);
-      else marker = L.marker([lat, lon]).addTo(map);
-
-      marker.bindPopup(
-        `<strong>${escapeHtml(tag)}</strong><br/>${lat.toFixed(5)}, ${lon.toFixed(5)}<br/>${escapeHtml(ts)}<br/><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>`
-      ).openPopup();
-
-      coordsText.textContent = `Latest GPS (${tag}): ${lat.toFixed(5)}, ${lon.toFixed(5)} • ${ts}`;
-      mapsLink.href = url;
-      mapsLink.classList.remove("hidden");
-    }
-
-    function stopAutoRefresh() {
-      if (autoRefreshTimer) {
-        clearInterval(autoRefreshTimer);
-        autoRefreshTimer = null;
-      }
-    }
-
-    function toggleAutoRefresh() {
-      stopAutoRefresh();
-      const enabled = document.getElementById("auto-refresh-toggle").checked;
-      if (enabled && currentSession) {
-        autoRefreshTimer = setInterval(refreshAll, 15000);
-      }
-    }
-
-    (async function init() {
-      const { data } = await sb.auth.getSession();
-      if (data?.session) {
-        await enterDashboard(data.session);
-      }
-    })();
-  </script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
