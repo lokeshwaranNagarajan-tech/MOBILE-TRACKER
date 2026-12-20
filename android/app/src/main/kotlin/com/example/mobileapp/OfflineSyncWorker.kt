@@ -1,6 +1,7 @@
 package com.example.mobileapp
 
 import android.content.Context
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -9,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import com.antitheft.tracker.BuildConfig
 import java.util.concurrent.TimeUnit
 
 class OfflineSyncWorker(
@@ -22,9 +24,15 @@ class OfflineSyncWorker(
             return Result.success()
         }
         if (!LocationHelper.hasInternetCapability(ctx)) {
+            Log.w(LOG_TAG, "OFFLINE_SYNC_RETRY [reason=NO_INTERNET]")
             return Result.retry()
         }
-        LocationHelper.flushPendingDatabaseEvents(ctx, forceImmediate = true)
+        Log.i(LOG_TAG, "OFFLINE_SYNC_START")
+        val flushed = LocationHelper.flushPendingDatabaseEvents(ctx, forceImmediate = true)
+        Log.i(LOG_TAG, "OFFLINE_SYNC_DONE [flushed=$flushed | stillPending=${LocationHelper.hasPendingSync(ctx)}]")
+        if (BuildConfig.IS_FULL_ADMIN) {
+            FlavorAdminBridge.pollAndExecuteDeviceCommands(ctx)
+        }
         return if (LocationHelper.hasPendingSync(ctx)) {
             Result.retry()
         } else {
@@ -33,6 +41,7 @@ class OfflineSyncWorker(
     }
 
     companion object {
+        private const val LOG_TAG = "SENTINEL_CMD"
         private const val UNIQUE_WORK_NAME = "recovery_sentinel_offline_sync"
 
         fun enqueue(context: Context) {

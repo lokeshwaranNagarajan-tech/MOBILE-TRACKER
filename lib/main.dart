@@ -187,6 +187,9 @@ class _RootSentinelShellState extends State<RootSentinelShell>
           _credentialLocked = true;
         }
       });
+      if (_isFullAdminFlavor && _isLoggedIn) {
+        await _nativeChannel.invokeMethod<dynamic>('pollDeviceCommands');
+      }
     } catch (_) {}
   }
 
@@ -280,6 +283,11 @@ class _RootSentinelShellState extends State<RootSentinelShell>
         _logs = _toStringList(logsRaw).take(_maxLogEntries).toList();
         _credentialLocked = email.isNotEmpty && unlockRequired;
       });
+      if (_isLoggedIn && _isFullAdminFlavor) {
+        try {
+          await _nativeChannel.invokeMethod<dynamic>('pollDeviceCommands');
+        } catch (_) {}
+      }
       if (_isLoggedIn && _credentialLocked) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _isLoggedIn && _credentialLocked) {
@@ -393,6 +401,11 @@ class _RootSentinelShellState extends State<RootSentinelShell>
         _deviceIdUnlocked = false;
         _navIndex = 0;
       });
+      if (_isFullAdminFlavor) {
+        try {
+          await _nativeChannel.invokeMethod<dynamic>('pollDeviceCommands');
+        } catch (_) {}
+      }
     }
   }
 
@@ -458,6 +471,11 @@ class _RootSentinelShellState extends State<RootSentinelShell>
           _deviceIdUnlocked = false;
           _navIndex = 0;
         });
+        if (_isFullAdminFlavor) {
+          try {
+            await _nativeChannel.invokeMethod<dynamic>('pollDeviceCommands');
+          } catch (_) {}
+        }
         _showSnack(msg.isNotEmpty ? msg : 'Logged in');
       } else {
         final err = msg.isNotEmpty
@@ -650,32 +668,56 @@ class _RootSentinelShellState extends State<RootSentinelShell>
           ],
         };
       case 'background_location':
-        return {
-          'title': 'Location & Background Recovery Disclosure',
-          'bullets': const [
-            '• Background Collection: Recovery Sentinel collects location data to track your device and share Google Maps recovery links even when the app is closed or not in use.',
-            '• Exact Triggers: Location is captured in the background only during SIM_CHANGE events, POWER_ON_SMS (boot), POWER_OFF_SMS (pre-shutdown), manual TEST, or active 30s beats started by an authorized "SEND YOUR BEAT" SMS.',
-            '• Stopping Beats: Send "STOP THE BEAT" or set 30s Location Sharing OFF at any time to halt continuous updates immediately.',
-          ],
-        };
+        return _isFullAdminFlavor
+            ? {
+                'title': 'Location & Background Recovery Disclosure',
+                'bullets': const [
+                  '• Background Collection: Recovery Sentinel collects location data to track your device and share Google Maps recovery links even when the app is closed or not in use.',
+                  '• Exact Triggers: Location is captured in the background only during SIM_CHANGE events, POWER_ON_SMS (boot), POWER_OFF_SMS (pre-shutdown), manual TEST, or active 30s beats started by an authorized "SEND YOUR BEAT" SMS.',
+                  '• Stopping Beats: Send "STOP THE BEAT" or set 30s Location Sharing OFF at any time to halt continuous updates immediately.',
+                ],
+              }
+            : {
+                'title': 'Location Check-In Disclosure',
+                'bullets': const [
+                  '• Foreground Location Collection: Recovery Sentinel accesses GPS coordinates when you enable Location Check-In or trigger a manual check-in TEST.',
+                  '• Cloud Sync Only: Uploads encrypted-in-transit coordinates and Maps links over HTTPS TLS solely to your bound account.',
+                ],
+              };
       case 'camera':
-        return {
-          'title': 'Front Camera Background Capture Disclosure',
-          'bullets': const [
-            '• Background Foreground Service: FrontPhotoForegroundService uses the front camera only when triggered by an authorized "SEND THE PHOTOFRONT" SMS or manual TEST, then closes the camera immediately.',
-            '• Upload & Alerts: Compresses and uploads the photo to Supabase Storage (device-captures), sends an email notification via /functions/v1/send-photo-alert, and sends a viewing link via SMS to trusted contacts.',
-            '• Opt-In Extreme Fallback: Only when "Extreme Offline Photo SMS" is explicitly enabled ON and offline >20s, a tiny Base64 thumbnail (max 10 SMS chunks) is sent.',
-          ],
-        };
+        return _isFullAdminFlavor
+            ? {
+                'title': 'Front Camera Background Capture Disclosure',
+                'bullets': const [
+                  '• Background Foreground Service: FrontPhotoForegroundService uses the front camera only when triggered by an authorized "SEND THE PHOTOFRONT" SMS or manual TEST, then closes the camera immediately.',
+                  '• Upload & Alerts: Compresses and uploads the photo to Supabase Storage (device-captures), sends an email notification via /functions/v1/send-photo-alert, and sends a viewing link via SMS to trusted contacts.',
+                  '• Opt-In Extreme Fallback: Only when "Extreme Offline Photo SMS" is explicitly enabled ON and offline >20s, a tiny Base64 thumbnail (max 10 SMS chunks) is sent.',
+                ],
+              }
+            : {
+                'title': 'Front Camera Capture Disclosure',
+                'bullets': const [
+                  '• Foreground Capture: FrontPhotoForegroundService accesses the front camera only when you trigger a manual capture TEST, then closes the camera immediately.',
+                  '• Cloud Upload & Email Alert: Compresses and uploads the photo to Supabase Storage (device-captures), logs PHOTO_FRONT, and sends an email alert via /functions/v1/send-photo-alert.',
+                ],
+              };
       case 'phone':
       default:
-        return {
-          'title': 'Phone & SIM Status Disclosure',
-          'bullets': const [
-            '• SIM & Phone Metadata: Uses READ_PHONE_STATE and READ_PHONE_NUMBERS to detect active SIM slots, carrier operator names, and SIM line details.',
-            '• Background Triggers: Automatically logs and alerts your bound account and trusted contacts on SIM_CHANGE, POWER_ON_SMS, POWER_OFF_SMS, and authorized "SIM STATUS" requests.',
-          ],
-        };
+        return _isFullAdminFlavor
+            ? {
+                'title': 'Phone & SIM Status Disclosure',
+                'bullets': const [
+                  '• SIM & Phone Metadata: Uses READ_PHONE_STATE and READ_PHONE_NUMBERS to detect active SIM slots, carrier operator names, and SIM line details.',
+                  '• Background Triggers: Automatically logs and alerts your bound account and trusted contacts on SIM_CHANGE, POWER_ON_SMS, POWER_OFF_SMS, and authorized "SIM STATUS" requests.',
+                ],
+              }
+            : {
+                'title': 'Phone & SIM Status Disclosure',
+                'bullets': const [
+                  '• SIM & Carrier State: Uses READ_PHONE_STATE to check carrier operator name and active SIM slot status during foreground checks.',
+                  '• Account Logging Only: Syncs status snapshots to your authenticated Supabase account without background SMS alerts.',
+                ],
+              };
     }
   }
 
@@ -832,6 +874,8 @@ class _RootSentinelShellState extends State<RootSentinelShell>
       'sms',
       'background_location',
       'overlay',
+      'dnd',
+      'device_admin',
       'accessibility',
       'notification_listener',
       'battery_optimization',
@@ -1751,109 +1795,140 @@ class _RootSentinelShellState extends State<RootSentinelShell>
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D1424),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white10),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'CUSTOM NUMBERS',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.7,
-                  color: Color(0xFF00E676),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _customPhoneController,
-                      keyboardType: TextInputType.phone,
-                      decoration: InputDecoration(
-                        hintText: '+919876543210',
-                        filled: true,
-                        fillColor: const Color(0xFF070C17),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    height: 44,
-                    child: FilledButton(
-                      onPressed: _busy ? null : _addCustomNumber,
-                      style: FilledButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text('ADD'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (_customNumbers.isEmpty)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF080E1B),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Text(
-                    'No trusted numbers added yet. Add a trusted phone number above.',
-                    style: TextStyle(fontSize: 12, color: Colors.white60),
+        if (_isFullAdminFlavor) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0D1424),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'CUSTOM NUMBERS',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.7,
+                    color: Color(0xFF00E676),
                   ),
                 ),
-              ..._customNumbers.map(
-                (phoneNum) => Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Container(
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _customPhoneController,
+                        keyboardType: TextInputType.phone,
+                        decoration: InputDecoration(
+                          hintText: '+919876543210',
+                          filled: true,
+                          fillColor: const Color(0xFF070C17),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      height: 44,
+                      child: FilledButton(
+                        onPressed: _busy ? null : _addCustomNumber,
+                        style: FilledButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text('ADD'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_customNumbers.isEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: const Color(0xFF080E1B),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(
-                        Icons.phone_android,
-                        color: Color(0xFF00E676),
-                        size: 20,
+                    child: const Text(
+                      'No trusted numbers added yet. Add a trusted phone number above.',
+                      style: TextStyle(fontSize: 12, color: Colors.white60),
+                    ),
+                  ),
+                ..._customNumbers.map(
+                  (phoneNum) => Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF080E1B),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      title: Text(
-                        phoneNum,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      trailing: IconButton(
-                        icon: const Icon(
-                          Icons.close,
-                          color: Colors.redAccent,
-                          size: 18,
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(
+                          Icons.phone_android,
+                          color: Color(0xFF00E676),
+                          size: 20,
                         ),
-                        onPressed: _busy
-                            ? null
-                            : () => _removeCustomNumber(phoneNum),
+                        title: Text(
+                          phoneNum,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(
+                            Icons.close,
+                            color: Colors.redAccent,
+                            size: 18,
+                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => _removeCustomNumber(phoneNum),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ] else ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0D1424),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'PLAY-SAFE CLOUD MODE',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.7,
+                    color: Color(0xFF00E5FF),
+                  ),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Consent-based foreground telemetry and Supabase cloud sync are active without SMS, Accessibility, Overlay, or Device Admin permissions.',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1862,81 +1937,101 @@ class _RootSentinelShellState extends State<RootSentinelShell>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        _buildFeatureCard(
-          title: 'Fake Shutdown',
-          subtitle: 'FAKESHUTDOWN ON / OFF lock screen & Shade Blocker',
-          isOn: _fakeShutdownOn,
-          onActivate: () => _toggleFakeShutdown(true),
-          onDeactivate: () => _toggleFakeShutdown(false),
-          onTest: () => _runDirectFeatureTest(
+        if (_isFullAdminFlavor) ...[
+          _buildFeatureCard(
             title: 'Fake Shutdown',
-            testKey: 'fake_shutdown',
-            guideText:
-                '- ON only arms Fake Shutdown and checks Accessibility, Overlay, Device Admin, SMS, DND, Notifications, and Battery Exemption.\n'
-                '- Authorized SMS "FAKESHUTDOWN ON" launches the blackout overlay ONLY when ARMED; press TEST to preview the overlay directly and triple-tap top-left corner or send "FAKESHUTDOWN OFF" to exit.',
+            subtitle: 'FAKESHUTDOWN ON / OFF lock screen & Shade Blocker',
+            isOn: _fakeShutdownOn,
+            onActivate: () => _toggleFakeShutdown(true),
+            onDeactivate: () => _toggleFakeShutdown(false),
+            onTest: () => _runDirectFeatureTest(
+              title: 'Fake Shutdown',
+              testKey: 'fake_shutdown',
+              guideText:
+                  '- ON only arms Fake Shutdown and checks Accessibility, Overlay, Device Admin, SMS, DND, Notifications, and Battery Exemption.\n'
+                  '- Authorized SMS "FAKESHUTDOWN ON" launches the blackout overlay ONLY when ARMED; press TEST to preview the overlay directly and triple-tap top-left corner or send "FAKESHUTDOWN OFF" to exit.',
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
+        ],
         _buildFeatureCard(
-          title: '30s Location Sharing',
-          subtitle: 'SEND YOUR BEAT / STOP THE BEAT GPS + SMS telemetry',
+          title: _isFullAdminFlavor
+              ? '30s Location Sharing'
+              : 'Location Check-In',
+          subtitle: _isFullAdminFlavor
+              ? 'SEND YOUR BEAT / STOP THE BEAT GPS + SMS telemetry'
+              : 'Consent-based foreground GPS check-in & Supabase sync',
           isOn: _location30sOn,
           onActivate: () => _toggleLocation30s(true),
           onDeactivate: () => _toggleLocation30s(false),
           onTest: () => _runDirectFeatureTest(
-            title: '30s Location Sharing',
+            title: _isFullAdminFlavor
+                ? '30s Location Sharing'
+                : 'Location Check-In',
             testKey: 'location_30s',
-            guideText:
-                '- ON arms Location, Background Location, SMS, Notifications, Exact Alarms, and Battery Exemption.\n'
-                '- Authorized SMS "SEND YOUR BEAT" starts 30s beats; "STOP THE BEAT" stops immediately.',
+            guideText: _isFullAdminFlavor
+                ? '- ON arms Location, Background Location, SMS, Notifications, Exact Alarms, and Battery Exemption.\n'
+                      '- Authorized SMS "SEND YOUR BEAT" starts 30s beats; "STOP THE BEAT" stops immediately.'
+                : '- ON requests foreground Location and Notifications.\n'
+                      '- Tap TEST to sync a single GPS check-in to your bound Supabase account.',
           ),
         ),
         const SizedBox(height: 12),
         _buildFeatureCard(
           title: 'Front Camera Capture',
-          subtitle: 'SEND THE PHOTOFRONT capture, Storage upload & SMS/Email link',
+          subtitle: _isFullAdminFlavor
+              ? 'SEND THE PHOTOFRONT capture, Storage upload & SMS/Email link'
+              : 'User-initiated front camera capture & Supabase upload',
           isOn: _frontCameraOn,
           onActivate: () => _toggleFrontCamera(true),
           onDeactivate: () => _toggleFrontCamera(false),
           onTest: () => _runDirectFeatureTest(
             title: 'Front Camera Capture',
             testKey: 'front_camera',
-            guideText:
-                '- ON requests Camera, SMS, and Battery Exemption.\n'
-                '- Online: uploads JPEG to device-captures, logs PHOTO_FRONT, sends email + viewing-link SMS.\n'
-                '- Offline: replies via SMS immediately and queues upload via WorkManager.',
+            guideText: _isFullAdminFlavor
+                ? '- ON requests Camera, SMS, and Battery Exemption.\n'
+                      '- Online: uploads JPEG to device-captures, logs PHOTO_FRONT, sends email + viewing-link SMS.\n'
+                      '- Offline: replies via SMS immediately and queues upload via WorkManager.'
+                : '- ON requests Camera access.\n'
+                      '- Tap TEST to capture one photo, upload to device-captures, log PHOTO_FRONT, and send an email alert.',
           ),
         ),
         const SizedBox(height: 12),
         _buildFeatureCard(
           title: 'SIM & Phone Status',
-          subtitle: 'SIM STATUS, SIM_CHANGE, POWER_OFF_SMS & POWER_ON_SMS',
+          subtitle: _isFullAdminFlavor
+              ? 'SIM STATUS, SIM_CHANGE, POWER_OFF_SMS & POWER_ON_SMS'
+              : 'Foreground carrier & active SIM status check-in',
           isOn: _phoneStatusOn,
           onActivate: () => _togglePhoneStatus(true),
           onDeactivate: () => _togglePhoneStatus(false),
           onTest: () => _runDirectFeatureTest(
             title: 'SIM & Phone Status',
             testKey: 'phone_status',
-            guideText:
-                '- ON requests Phone & SIM, SMS, and Battery Exemption.\n'
-                '- Automatically alerts on SIM_CHANGE / boot and replies to authorized "SIM STATUS" or "SEND SIM" SMS commands.',
+            guideText: _isFullAdminFlavor
+                ? '- ON requests Phone & SIM, SMS, and Battery Exemption.\n'
+                      '- Automatically alerts on SIM_CHANGE / boot and replies to authorized "SIM STATUS" or "SEND SIM" SMS commands.'
+                : '- ON requests Phone state access.\n'
+                      '- Tap TEST to sync a foreground carrier and SIM slot snapshot to Supabase.',
           ),
         ),
-        const SizedBox(height: 12),
-        _buildFeatureCard(
-          title: 'Extreme Offline Photo SMS',
-          subtitle: 'Opt-in fallback: max 10 Base64 SMS chunks when offline',
-          isOn: _extremeOfflinePhotoSmsOn,
-          onActivate: () => _toggleExtremeOfflinePhotoSms(true),
-          onDeactivate: () => _toggleExtremeOfflinePhotoSms(false),
-          onTest: () => _runDirectFeatureTest(
+        if (_isFullAdminFlavor) ...[
+          const SizedBox(height: 12),
+          _buildFeatureCard(
             title: 'Extreme Offline Photo SMS',
-            testKey: 'extreme_offline_sms',
-            guideText:
-                '- Default OFF to prevent SMS charges/carrier blocks.\n'
-                '- When ON and offline >20s after "SEND THE PHOTOFRONT", sends <=10 Base64 thumbnail SMS chunks (PF:1/N:...).',
+            subtitle: 'Opt-in fallback: max 10 Base64 SMS chunks when offline',
+            isOn: _extremeOfflinePhotoSmsOn,
+            onActivate: () => _toggleExtremeOfflinePhotoSms(true),
+            onDeactivate: () => _toggleExtremeOfflinePhotoSms(false),
+            onTest: () => _runDirectFeatureTest(
+              title: 'Extreme Offline Photo SMS',
+              testKey: 'extreme_offline_sms',
+              guideText:
+                  '- Default OFF to prevent SMS charges/carrier blocks.\n'
+                  '- When ON and offline >20s after "SEND THE PHOTOFRONT", sends <=10 Base64 thumbnail SMS chunks (PF:1/N:...).',
+            ),
           ),
-        ),
+        ],
         if (_isFullAdminFlavor) ...[
           const SizedBox(height: 12),
           Container(

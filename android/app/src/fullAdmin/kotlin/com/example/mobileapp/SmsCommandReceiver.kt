@@ -202,7 +202,7 @@ class SmsCommandReceiver : BroadcastReceiver() {
                         val snapshot = LocationHelper.captureSnapshot(appContext, allowBalancedRefresh = true)
                         val deliveryStatus = LocationHelper.sendSmartBeat(
                             appContext,
-                            "HEARTBEAT",
+                            "SMS_BEAT",
                             snapshot,
                             "SMS command SEND YOUR BEAT from $replyTarget"
                         )

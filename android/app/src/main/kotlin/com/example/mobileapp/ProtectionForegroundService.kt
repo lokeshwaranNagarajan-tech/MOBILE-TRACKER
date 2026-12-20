@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.antitheft.tracker.BuildConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -75,6 +76,9 @@ class ProtectionForegroundService : Service() {
 
             MainActivity.appendPersistedLog(ctx, entry)
             MainActivity.emitEvent(entry, "FG_NOW")
+            if (BuildConfig.IS_FULL_ADMIN) {
+                FlavorAdminBridge.pollAndExecuteDeviceCommands(ctx)
+            }
         }
     }
 

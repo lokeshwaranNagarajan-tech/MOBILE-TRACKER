@@ -1,16 +1,9 @@
-# Flutter & Manifest-Registered App Components
+# Flutter & Shared Manifest-Registered App Components
 -keep class io.flutter.** { *; }
 -keep class com.example.mobileapp.MainActivity { *; }
--keep class com.example.mobileapp.FakeShutdownActivity { *; }
 -keep class com.example.mobileapp.ProtectionForegroundService { *; }
 -keep class com.example.mobileapp.FrontPhotoForegroundService { *; }
--keep class com.example.mobileapp.CommandNotificationListener { *; }
--keep class com.example.mobileapp.StatusBarBlockAccessibilityService { *; }
--keep class com.example.mobileapp.BootAndPowerReceiver { *; }
 -keep class com.example.mobileapp.HeartbeatAlarmReceiver { *; }
--keep class com.example.mobileapp.SentinelDeviceAdminReceiver { *; }
--keep class com.example.mobileapp.SimStateReceiver { *; }
--keep class com.example.mobileapp.SmsCommandReceiver { *; }
 -keep class com.example.mobileapp.OfflineSyncWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

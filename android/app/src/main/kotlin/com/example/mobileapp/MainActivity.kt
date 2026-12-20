@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -133,7 +132,9 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     fun setHeartbeatEnabled(context: Context, enabled: Boolean) {
-      val editor = resolvePrefs(context).edit().putBoolean(KEY_HEARTBEAT_ACTIVE, enabled)
+      val editor = resolvePrefs(context).edit()
+        .putBoolean(KEY_HEARTBEAT_ACTIVE, enabled)
+        .putBoolean("live_track_active", enabled)
       if (enabled) {
         editor.putBoolean(KEY_LOCATION_30S, true)
       }
@@ -201,29 +202,11 @@ class MainActivity : FlutterFragmentActivity() {
   }
 
   private fun isAccessibilityServiceEnabled(): Boolean {
-    val expectedComponent = ComponentName(this, StatusBarBlockAccessibilityService::class.java)
-    val enabledServices = Settings.Secure.getString(
-      contentResolver,
-      Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-    ) ?: return false
-
-    return enabledServices.split(':').any { entry ->
-      val parsed = ComponentName.unflattenFromString(entry)
-      parsed != null && parsed == expectedComponent
-    }
+    return if (BuildConfig.IS_FULL_ADMIN) FlavorAdminBridge.isAccessibilityEnabled(this) else false
   }
 
   private fun isNotificationListenerEnabled(): Boolean {
-    val expectedComponent = ComponentName(this, CommandNotificationListener::class.java)
-    val enabledListeners = Settings.Secure.getString(
-      contentResolver,
-      "enabled_notification_listeners"
-    ) ?: return false
-
-    return enabledListeners.split(':').any { entry ->
-      val parsed = ComponentName.unflattenFromString(entry)
-      parsed != null && parsed == expectedComponent
-    }
+    return if (BuildConfig.IS_FULL_ADMIN) FlavorAdminBridge.isNotificationListenerEnabled(this) else false
   }
 
   private fun canScheduleExactAlarmSafe(): Boolean {
@@ -243,7 +226,9 @@ class MainActivity : FlutterFragmentActivity() {
       true
     }
     val phoneStateOk = hasRuntimePermission(Manifest.permission.READ_PHONE_STATE)
-    val phoneNumbersOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    val phoneNumbersOk = if (!BuildConfig.IS_FULL_ADMIN) {
+      true
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       hasRuntimePermission(Manifest.permission.READ_PHONE_NUMBERS)
     } else {
       true
@@ -255,12 +240,16 @@ class MainActivity : FlutterFragmentActivity() {
     } else {
       true
     }
-    val overlayOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    val overlayOk = if (!BuildConfig.IS_FULL_ADMIN) {
+      false
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       Settings.canDrawOverlays(this)
     } else {
       true
     }
-    val dndOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    val dndOk = if (!BuildConfig.IS_FULL_ADMIN) {
+      false
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
       nm.isNotificationPolicyAccessGranted
     } else {
@@ -275,7 +264,11 @@ class MainActivity : FlutterFragmentActivity() {
     } else {
       true
     }
-    val deviceAdminOk = SentinelDeviceAdminReceiver.isActive(this)
+    val deviceAdminOk = if (BuildConfig.IS_FULL_ADMIN) {
+      FlavorAdminBridge.isDeviceAdminActive(this)
+    } else {
+      false
+    }
 
     return mapOf(
       "sms" to smsOk,
@@ -350,7 +343,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
       }
       "phone" -> {
-        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val perms = if (BuildConfig.IS_FULL_ADMIN && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
           arrayOf(
             Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.READ_PHONE_NUMBERS
@@ -384,7 +377,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
       }
       "dnd" -> {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (BuildConfig.IS_FULL_ADMIN && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
           val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
           if (!nm.isNotificationPolicyAccessGranted) {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
@@ -423,18 +416,11 @@ class MainActivity : FlutterFragmentActivity() {
         }
       }
       "device_admin" -> {
-        if (!SentinelDeviceAdminReceiver.isActive(this)) {
-          val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-            putExtra(
-              DevicePolicyManager.EXTRA_DEVICE_ADMIN,
-              SentinelDeviceAdminReceiver.componentName(this@MainActivity)
-            )
-            putExtra(
-              DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-              "Allows Recovery Sentinel to lock the device immediately when Fake Shutdown is triggered."
-            )
+        if (BuildConfig.IS_FULL_ADMIN && !FlavorAdminBridge.isDeviceAdminActive(this)) {
+          val intent = FlavorAdminBridge.buildAddDeviceAdminIntent(this@MainActivity)
+          if (intent != null) {
+            startActivity(intent)
           }
-          startActivity(intent)
         }
       }
     }
@@ -466,6 +452,8 @@ class MainActivity : FlutterFragmentActivity() {
         "sms",
         "background_location",
         "overlay",
+        "dnd",
+        "device_admin",
         "accessibility",
         "notification_listener",
         "battery_optimization",
@@ -501,16 +489,7 @@ class MainActivity : FlutterFragmentActivity() {
           Uri.parse("package:$packageName")
         )
       } else null
-      "device_admin" -> Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-        putExtra(
-          DevicePolicyManager.EXTRA_DEVICE_ADMIN,
-          SentinelDeviceAdminReceiver.componentName(this@MainActivity)
-        )
-        putExtra(
-          DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-          "Allows Recovery Sentinel to lock the device immediately when Fake Shutdown is triggered."
-        )
-      }
+      "device_admin" -> FlavorAdminBridge.buildAddDeviceAdminIntent(this@MainActivity)
       else -> null
     }
 
@@ -622,6 +601,9 @@ class MainActivity : FlutterFragmentActivity() {
     super.configureFlutterEngine(flutterEngine)
 
     LocationHelper.registerConnectivityCallback(applicationContext)
+    if (BuildConfig.IS_FULL_ADMIN) {
+      FlavorAdminBridge.ensureCommandSyncScheduled(applicationContext)
+    }
     ioExecutor.execute {
       if (!isHeartbeatEnabled(applicationContext)) {
         cancelExact30sAlarm(applicationContext)
@@ -636,6 +618,9 @@ class MainActivity : FlutterFragmentActivity() {
       val flushed = LocationHelper.flushPendingDatabaseEvents(applicationContext)
       if (flushed > 0) {
         appendLog("DB_QUEUE_FLUSHED [$flushed queued events uploaded]")
+      }
+      if (BuildConfig.IS_FULL_ADMIN) {
+        FlavorAdminBridge.pollAndExecuteDeviceCommands(applicationContext)
       }
     }
 
@@ -688,6 +673,11 @@ class MainActivity : FlutterFragmentActivity() {
                   "Biometric + OTP account recovery verified for ${res.deviceId}"
                 )
                 appendLog("Biometric + OTP account recovery verified | DeviceID: ${res.deviceId}")
+                if (BuildConfig.IS_FULL_ADMIN) {
+                  FlavorAdminBridge.ensureCommandSyncScheduled(applicationContext)
+                  FlavorAdminBridge.startForegroundCommandPolling(applicationContext)
+                  FlavorAdminBridge.pollAndExecuteDeviceCommands(applicationContext)
+                }
               }
               mainHandler.post {
                 result.success(
@@ -750,6 +740,11 @@ class MainActivity : FlutterFragmentActivity() {
                       "Bound ${bindRes.email} to ${bindRes.deviceId}"
                     )
                     appendLog("Bound Google email: ${bindRes.email} | DeviceID: ${bindRes.deviceId}")
+                    if (BuildConfig.IS_FULL_ADMIN) {
+                      FlavorAdminBridge.ensureCommandSyncScheduled(applicationContext)
+                      FlavorAdminBridge.startForegroundCommandPolling(applicationContext)
+                      FlavorAdminBridge.pollAndExecuteDeviceCommands(applicationContext)
+                    }
                   }
                   mapOf(
                     "ok" to bindRes.ok,
@@ -784,13 +779,13 @@ class MainActivity : FlutterFragmentActivity() {
               }
               val states = mapOf(
                 "deviceId" to devId,
-                "fakeShutdown" to prefs.getBoolean(KEY_FAKE_SHUTDOWN, false),
-                "fakeShutdownUnlockRequired" to isFakeShutdownUnlockRequired(applicationContext),
+                "fakeShutdown" to (BuildConfig.IS_FULL_ADMIN && prefs.getBoolean(KEY_FAKE_SHUTDOWN, false)),
+                "fakeShutdownUnlockRequired" to (BuildConfig.IS_FULL_ADMIN && isFakeShutdownUnlockRequired(applicationContext)),
                 "location30s" to prefs.getBoolean(KEY_LOCATION_30S, false),
                 "heartbeatActive" to isHeartbeatEnabled(applicationContext),
                 "phoneStatus" to prefs.getBoolean(KEY_PHONE_STATUS, false),
                 "frontCamera" to prefs.getBoolean(KEY_FRONT_CAMERA, false),
-                "extremeOfflinePhotoSms" to prefs.getBoolean(KEY_EXTREME_OFFLINE_PHOTO_SMS, false),
+                "extremeOfflinePhotoSms" to (BuildConfig.IS_FULL_ADMIN && prefs.getBoolean(KEY_EXTREME_OFFLINE_PHOTO_SMS, false)),
                 "disclosureAccepted" to isDeviceIdConsentSatisfied(),
                 "consentStates" to getConsentStatesMap(),
                 "isFullAdminFlavor" to BuildConfig.IS_FULL_ADMIN
@@ -824,6 +819,10 @@ class MainActivity : FlutterFragmentActivity() {
             requestPermissionGroupAndWait(group, result)
           }
           "setFakeShutdownEnabled" -> {
+            if (!BuildConfig.IS_FULL_ADMIN) {
+              result.success(false)
+              return@setMethodCallHandler
+            }
             val enabled = call.argument<Boolean>("enabled") ?: false
             ioExecutor.execute {
               // Strict ON/OFF arming only: NEVER launch FakeShutdownActivity on ON
@@ -844,10 +843,7 @@ class MainActivity : FlutterFragmentActivity() {
               )
               mainHandler.post {
                 if (!enabled) {
-                  val stopIntent = Intent(FakeShutdownActivity.ACTION_FAKE_SHUTDOWN_OFF).apply {
-                    setPackage(applicationContext.packageName)
-                  }
-                  applicationContext.sendBroadcast(stopIntent)
+                  FlavorAdminBridge.sendFakeShutdownOffBroadcast(applicationContext)
                 }
                 result.success(enabled)
               }
@@ -922,6 +918,10 @@ class MainActivity : FlutterFragmentActivity() {
             }
           }
           "setExtremeOfflinePhotoSmsEnabled" -> {
+            if (!BuildConfig.IS_FULL_ADMIN) {
+              result.success(false)
+              return@setMethodCallHandler
+            }
             val enabled = call.argument<Boolean>("enabled") ?: false
             ioExecutor.execute {
               prefs.edit().putBoolean(KEY_EXTREME_OFFLINE_PHOTO_SMS, enabled).apply()
@@ -939,21 +939,22 @@ class MainActivity : FlutterFragmentActivity() {
             ioExecutor.execute {
               val summary = when (feature) {
                 "fake_shutdown" -> {
-                  val perms = getPermissionStatesMap()
-                  setFakeShutdownOverlayRunning(applicationContext, true)
-                  setFakeShutdownUnlockRequired(applicationContext, true)
-                  val dbStatus = LocationHelper.recordAndSyncEvent(
-                    applicationContext,
-                    "FAKESHUTDOWN_TEST",
-                    "Manual TEST trigger from Features UI"
-                  )
-                  mainHandler.post {
-                    FakeShutdownActivity.start(
+                  if (!BuildConfig.IS_FULL_ADMIN) {
+                    "Fake Shutdown is disabled in Play-Safe build"
+                  } else {
+                    val perms = getPermissionStatesMap()
+                    setFakeShutdownOverlayRunning(applicationContext, true)
+                    setFakeShutdownUnlockRequired(applicationContext, true)
+                    val dbStatus = LocationHelper.recordAndSyncEvent(
                       applicationContext,
-                      FakeShutdownActivity.DEFAULT_DURATION_MS
+                      "FAKESHUTDOWN_TEST",
+                      "Manual TEST trigger from Features UI"
                     )
+                    mainHandler.post {
+                      FlavorAdminBridge.startFakeShutdown(applicationContext)
+                    }
+                    "Fake Shutdown TEST overlay launched (overlay=${perms["overlay"]}, a11y=${perms["accessibility"]}, admin=${perms["device_admin"]}, $dbStatus)"
                   }
-                  "Fake Shutdown TEST overlay launched (overlay=${perms["overlay"]}, a11y=${perms["accessibility"]}, admin=${perms["device_admin"]}, $dbStatus)"
                 }
                 "location_30s" -> {
                   val snap = LocationHelper.captureSnapshot(applicationContext)
@@ -990,11 +991,15 @@ class MainActivity : FlutterFragmentActivity() {
                   }
                 }
                 "extreme_offline_sms" -> {
-                  val camOk = hasRuntimePermission(Manifest.permission.CAMERA)
-                  val smsOk = hasRuntimePermission(Manifest.permission.SEND_SMS)
-                  val online = LocationHelper.hasInternetCapability(applicationContext)
-                  val optIn = isExtremeOfflinePhotoSmsEnabled(applicationContext)
-                  "Extreme Offline SMS Ready [Armed:$optIn | Cam:$camOk | SMS:$smsOk | Online:$online] (triggers 20s after offline PHOTOFRONT, max 10 chunks)"
+                  if (!BuildConfig.IS_FULL_ADMIN) {
+                    "Extreme Offline Photo SMS is disabled in Play-Safe build"
+                  } else {
+                    val camOk = hasRuntimePermission(Manifest.permission.CAMERA)
+                    val smsOk = hasRuntimePermission(Manifest.permission.SEND_SMS)
+                    val online = LocationHelper.hasInternetCapability(applicationContext)
+                    val optIn = isExtremeOfflinePhotoSmsEnabled(applicationContext)
+                    "Extreme Offline SMS Ready [Armed:$optIn | Cam:$camOk | SMS:$smsOk | Online:$online] (triggers 20s after offline PHOTOFRONT, max 10 chunks)"
+                  }
                 }
                 else -> "Unknown test target: $feature"
               }
@@ -1059,12 +1064,39 @@ class MainActivity : FlutterFragmentActivity() {
               mainHandler.post { result.success(true) }
             }
           }
+          "pollDeviceCommands" -> {
+            if (!BuildConfig.IS_FULL_ADMIN) {
+              result.success(0)
+              return@setMethodCallHandler
+            }
+            ioExecutor.execute {
+              val count = FlavorAdminBridge.pollAndExecuteDeviceCommands(applicationContext)
+              mainHandler.post { result.success(count) }
+            }
+          }
           else -> result.notImplemented()
         }
       }
   }
 
+  override fun onResume() {
+    super.onResume()
+    if (BuildConfig.IS_FULL_ADMIN) {
+      FlavorAdminBridge.startForegroundCommandPolling(applicationContext)
+    }
+  }
+
+  override fun onPause() {
+    if (BuildConfig.IS_FULL_ADMIN) {
+      FlavorAdminBridge.stopForegroundCommandPolling()
+    }
+    super.onPause()
+  }
+
   override fun onDestroy() {
+    if (BuildConfig.IS_FULL_ADMIN) {
+      FlavorAdminBridge.stopForegroundCommandPolling()
+    }
     LocationHelper.unregisterConnectivityCallback(applicationContext)
     super.onDestroy()
   }

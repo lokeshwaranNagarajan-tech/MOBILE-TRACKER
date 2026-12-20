@@ -3,6 +3,7 @@ package com.example.mobileapp
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.antitheft.tracker.BuildConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,6 +38,9 @@ class HeartbeatAlarmReceiver : BroadcastReceiver() {
                     "[$timeStamp] HEARTBEAT_30S_TICK [$coords | ${snapshot.carrierSummary} | ${snapshot.simNumbersSummary} | $deliveryStatus] (ALARM_30S)"
                 MainActivity.appendPersistedLog(appContext, entry)
                 MainActivity.emitEvent(entry, "ALARM_30S")
+                if (BuildConfig.IS_FULL_ADMIN) {
+                    FlavorAdminBridge.pollAndExecuteDeviceCommands(appContext)
+                }
             } finally {
                 LocationHelper.releaseWakeLockSafe(wakeLock)
                 pendingResult.finish()

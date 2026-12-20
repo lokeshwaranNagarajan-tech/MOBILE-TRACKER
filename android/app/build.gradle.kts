@@ -78,6 +78,7 @@ android {
             dimension = "mode"
             applicationIdSuffix = ".admin"
             buildConfigField("boolean", "IS_FULL_ADMIN", "true")
+            proguardFile("proguard-rules-fulladmin.pro")
         }
     }
 

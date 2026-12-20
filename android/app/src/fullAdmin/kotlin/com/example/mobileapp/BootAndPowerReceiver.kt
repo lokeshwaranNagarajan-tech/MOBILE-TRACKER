@@ -53,6 +53,7 @@ class BootAndPowerReceiver : BroadcastReceiver() {
                 MainActivity.setHeartbeatEnabled(appContext, false)
                 MainActivity.setRemoteBeatTargetEnabled(appContext, false)
                 MainActivity.cancelExact30sAlarm(appContext)
+                DeviceCommandWorker.ensureScheduled(appContext)
 
                 // Restore FakeShutdown screen ONLY if blackout overlay was active before reboot
                 if (MainActivity.isFakeShutdownOverlayRunning(appContext)) {

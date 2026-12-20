@@ -3,12 +3,6 @@ package com.example.mobileapp
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
 import android.location.Location
 import android.location.LocationManager
 import android.media.MediaDrm
@@ -25,7 +19,6 @@ import android.os.Process
 import android.os.SystemClock
 import android.os.UserManager
 import android.provider.Settings
-import android.telephony.SmsManager
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
@@ -39,7 +32,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -75,9 +67,6 @@ object LocationHelper {
     private const val MIN_ACTIVE_LOCATION_DISTANCE_M = 15f
     private const val BASE_FLUSH_BACKOFF_MS = 15_000L
     private const val MAX_FLUSH_BACKOFF_MS = 30 * 60 * 1000L
-    private const val EXTREME_OFFLINE_DELAY_MS = 20_000L
-    private const val MAX_EXTREME_CHUNKS = 10
-    private const val EXTREME_CHUNK_LEN = 125
     private const val MAX_PENDING_PHOTOS = 15
 
     private const val PREFS_NAME = "antitheft_custom_numbers_prefs"
@@ -91,6 +80,9 @@ object LocationHelper {
     private const val KEY_BOUND_EMAIL = "bound_google_email"
     private const val KEY_LOCKED_OWNER_EMAIL = "locked_owner_email"
     private const val KEY_LOCKED_DEVICE_ID = "locked_device_id"
+    private const val KEY_SUPABASE_ACCESS_TOKEN = "supabase_access_token"
+    private const val KEY_SUPABASE_REFRESH_TOKEN = "supabase_refresh_token"
+    private const val KEY_SUPABASE_TOKEN_EXPIRES_MS = "supabase_token_expires_ms"
 
     private const val DEVICE_ID_PREFS_NAME = "antitheft_immutable_device_id_prefs"
     private const val KEY_IMMUTABLE_DEVICE_ID = "immutable_device_id"
@@ -356,10 +348,63 @@ object LocationHelper {
         safePrefs(context, AUTH_PREFS_NAME)
             .edit()
             .remove(KEY_BOUND_EMAIL)
+            .remove(KEY_SUPABASE_ACCESS_TOKEN)
+            .remove(KEY_SUPABASE_REFRESH_TOKEN)
+            .remove(KEY_SUPABASE_TOKEN_EXPIRES_MS)
             .apply()
     }
 
-    private fun logSupabaseFailure(
+    private fun saveAuthSessionTokens(
+        context: Context,
+        accessToken: String,
+        refreshToken: String,
+        expiresInSec: Long
+    ) {
+        if (accessToken.isBlank()) return
+        val expiresAtMs = System.currentTimeMillis() + (expiresInSec.coerceAtLeast(60L) * 1000L)
+        safePrefs(context, AUTH_PREFS_NAME)
+            .edit()
+            .putString(KEY_SUPABASE_ACCESS_TOKEN, accessToken.trim())
+            .putString(KEY_SUPABASE_REFRESH_TOKEN, refreshToken.trim())
+            .putLong(KEY_SUPABASE_TOKEN_EXPIRES_MS, expiresAtMs)
+            .apply()
+    }
+
+    internal fun getValidAuthAccessToken(context: Context): String {
+        val prefs = safePrefs(context, AUTH_PREFS_NAME)
+        val access = prefs.getString(KEY_SUPABASE_ACCESS_TOKEN, "").orEmpty().trim()
+        val refresh = prefs.getString(KEY_SUPABASE_REFRESH_TOKEN, "").orEmpty().trim()
+        val expiresAt = prefs.getLong(KEY_SUPABASE_TOKEN_EXPIRES_MS, 0L)
+        val now = System.currentTimeMillis()
+
+        if (access.count { it == '.' } == 2 && (expiresAt == 0L || now < (expiresAt - 60_000L))) {
+            return access
+        }
+
+        if (refresh.isNotBlank() && isNetworkOnline(context)) {
+            val payload = JSONObject().apply {
+                put("refresh_token", refresh)
+            }
+            val (code, body) = postAuthEndpoint("token?grant_type=refresh_token", payload)
+            if (code in 200..299 && body.isNotBlank()) {
+                try {
+                    val obj = JSONObject(body)
+                    val newAccess = obj.optString("access_token", "").trim()
+                    val newRefresh = obj.optString("refresh_token", refresh).trim()
+                    val expiresIn = obj.optLong("expires_in", 3600L)
+                    if (newAccess.count { it == '.' } == 2) {
+                        saveAuthSessionTokens(context, newAccess, newRefresh, expiresIn)
+                        return newAccess
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        return if (access.count { it == '.' } == 2) access else SUPABASE_ANON_KEY
+    }
+
+    internal fun logSupabaseFailure(
         context: Context,
         op: String,
         code: Int,
@@ -372,7 +417,7 @@ object LocationHelper {
         MainActivity.emitEvent(entry, "DB_DIAG")
     }
 
-    private fun executeSupabaseHttp(
+    internal fun executeSupabaseHttp(
         method: String,
         endpoint: String,
         payload: JSONObject? = null,
@@ -426,7 +471,7 @@ object LocationHelper {
         }
     }
 
-    private fun querySupabaseRows(
+    internal fun querySupabaseRows(
         table: String,
         queryParams: String,
         timeoutMs: Int = 5500,
@@ -689,14 +734,20 @@ object LocationHelper {
             )
         }
 
-        val accessToken = try {
-            JSONObject(verifyBody).optString("access_token", "").trim()
+        val (accessToken, refreshToken, expiresIn) = try {
+            val obj = JSONObject(verifyBody)
+            Triple(
+                obj.optString("access_token", "").trim(),
+                obj.optString("refresh_token", "").trim(),
+                obj.optLong("expires_in", 3600L)
+            )
         } catch (_: Exception) {
-            ""
+            Triple("", "", 3600L)
         }
         if (accessToken.isBlank()) {
             return OtpVerifyResult(false, "", "", "OTP verification failed. Please try again.")
         }
+        saveAuthSessionTokens(context, accessToken, refreshToken, expiresIn)
         return OtpVerifyResult(true, email, accessToken, "OTP verified.")
     }
 
@@ -1087,13 +1138,17 @@ object LocationHelper {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
-                    hasPendingSync(appCtx)
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 ) {
-                    consecutiveFlushFailures = 0
-                    nextAllowedFlushElapsedMs = 0L
-                    ioExecutor.execute {
-                        flushPendingDatabaseEvents(appCtx, forceImmediate = true)
+                    if (hasPendingSync(appCtx)) {
+                        consecutiveFlushFailures = 0
+                        nextAllowedFlushElapsedMs = 0L
+                        ioExecutor.execute {
+                            flushPendingDatabaseEvents(appCtx, forceImmediate = true)
+                        }
+                    }
+                    if (BuildConfig.IS_FULL_ADMIN) {
+                        FlavorAdminBridge.onInternetAvailable(appCtx)
                     }
                 }
             }
@@ -1526,7 +1581,7 @@ object LocationHelper {
         }
     }
 
-    private fun currentIsoTimestamp(): String {
+    internal fun currentIsoTimestamp(): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
         sdf.timeZone = TimeZone.getTimeZone("UTC")
         return sdf.format(Date())
@@ -1646,7 +1701,9 @@ object LocationHelper {
         eventType: String,
         reason: String,
         snapshot: TelemetrySnapshot,
-        timestampIso: String
+        timestampIso: String,
+        photoPath: String? = null,
+        photoUrl: String? = null
     ) {
         synchronized(dbQueueLock) {
             val prefs = safePrefs(context, DB_QUEUE_PREFS_NAME)
@@ -1667,6 +1724,8 @@ object LocationHelper {
                 put("carrier_summary", snapshot.carrierSummary)
                 put("sim_numbers_summary", snapshot.simNumbersSummary)
                 put("active_sim_count", snapshot.activeSimCount)
+                if (!photoPath.isNullOrBlank()) put("photo_path", photoPath)
+                if (!photoUrl.isNullOrBlank()) put("photo_url", photoUrl)
             }
             arr.put(item)
             val trimmed = if (arr.length() > MAX_PENDING_EVENTS) {
@@ -1763,7 +1822,7 @@ object LocationHelper {
                     }
                 }
 
-                prefs.edit().putString(KEY_PENDING_EVENTS_JSON, remaining.toString()).apply()
+                prefs.edit().putString(KEY_PENDING_EVENTS_JSON, remaining.toString()).commit()
                 if (stopUploading || hasPendingSync(context)) {
                     val shift = minOf(consecutiveFlushFailures, 7)
                     consecutiveFlushFailures++
@@ -1856,46 +1915,7 @@ object LocationHelper {
         targetNumber: String,
         body: String
     ): Boolean {
-        val smsGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.SEND_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-        val formattedTarget = formatForSms(targetNumber)
-        if (!smsGranted || formattedTarget.isBlank()) {
-            return false
-        }
-
-        val deviceId = getOrCreateImmutableDeviceId(context)
-        val boundEmail = getLockedOwnerEmail(context)
-        val idPrefix = "[ID:$deviceId] "
-        val mailPrefix = if (boundEmail.isNotBlank() && !body.contains(boundEmail, ignoreCase = true)) {
-            "[Mail:$boundEmail] "
-        } else {
-            ""
-        }
-        val taggedBody = if (body.contains(deviceId, ignoreCase = true)) {
-            "$mailPrefix$body"
-        } else {
-            "$idPrefix$mailPrefix$body"
-        }
-
-        return try {
-            val smsManager: SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                context.getSystemService(SmsManager::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                SmsManager.getDefault()
-            }
-            val parts = smsManager.divideMessage(taggedBody)
-            if (parts.size > 1) {
-                smsManager.sendMultipartTextMessage(formattedTarget, null, parts, null, null)
-            } else {
-                smsManager.sendTextMessage(formattedTarget, null, taggedBody, null, null)
-            }
-            true
-        } catch (_: Exception) {
-            false
-        }
+        return FlavorAdminBridge.sendSmsToNumber(context, targetNumber, body)
     }
 
     private fun dispatchReplySms(context: Context, replyTarget: String, body: String): Boolean {
@@ -2039,7 +2059,9 @@ object LocationHelper {
         timestampIso: String,
         replyTarget: String,
         snapshot: TelemetrySnapshot,
-        boundEmail: String
+        boundEmail: String,
+        eventType: String,
+        eventReason: String
     ) {
         synchronized(dbQueueLock) {
             val prefs = safePrefs(context, DB_QUEUE_PREFS_NAME)
@@ -2056,6 +2078,8 @@ object LocationHelper {
                 put("timestamp_iso", timestampIso)
                 put("reply_target", replyTarget)
                 put("bound_email", boundEmail)
+                put("event_type", eventType)
+                put("event_reason", eventReason)
                 if (snapshot.lat != null) put("lat", snapshot.lat) else put("lat", JSONObject.NULL)
                 if (snapshot.lon != null) put("lon", snapshot.lon) else put("lon", JSONObject.NULL)
                 put("carrier_summary", snapshot.carrierSummary)
@@ -2087,132 +2111,32 @@ object LocationHelper {
         OfflineSyncWorker.enqueue(context)
     }
 
-    private fun buildTinyGrayscaleThumbnailBase64(photoFile: File): String? {
-        if (!photoFile.exists()) return null
-        var sampled: Bitmap? = null
-        var scaled: Bitmap? = null
-        var gray: Bitmap? = null
-        return try {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-            sampled = BitmapFactory.decodeFile(photoFile.absolutePath, opts) ?: return null
-            scaled = Bitmap.createScaledBitmap(sampled, 64, 64, true)
-            gray = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(gray)
-            val paint = Paint().apply {
-                colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
-            }
-            canvas.drawBitmap(scaled, 0f, 0f, paint)
-
-            val maxB64Chars = MAX_EXTREME_CHUNKS * EXTREME_CHUNK_LEN
-            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Bitmap.CompressFormat.WEBP_LOSSY
-            } else {
-                @Suppress("DEPRECATION")
-                Bitmap.CompressFormat.WEBP
-            }
-            for (q in intArrayOf(35, 25, 16, 10)) {
-                val baos = ByteArrayOutputStream()
-                gray.compress(format, q, baos)
-                val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-                if (b64.length <= maxB64Chars) {
-                    return b64
-                }
-            }
-            null
-        } catch (_: Exception) {
-            null
-        } finally {
-            gray?.recycle()
-            if (scaled != null && scaled !== sampled) scaled.recycle()
-            sampled?.recycle()
-        }
-    }
-
-    private fun sendExtremeOfflineChunks(
+    internal fun markPendingPhotoExtremeSentIfOffline(
         context: Context,
-        photoFile: File,
-        targetNumber: String
-    ): Int {
-        val smsGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.SEND_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!smsGranted) return 0
-
-        val targets = if (targetNumber == "ALL_TRUSTED") {
-            getAllAlertNumbers(context)
-        } else {
-            val formatted = formatForSms(targetNumber)
-            if (formatted.isBlank()) emptyList() else listOf(formatted)
+        filePath: String
+    ): Boolean {
+        return synchronized(dbQueueLock) {
+            if (hasInternetCapability(context)) return@synchronized false
+            val prefs = safePrefs(context, DB_QUEUE_PREFS_NAME)
+            val arr = try {
+                JSONArray(prefs.getString(KEY_PENDING_PHOTOS_JSON, "[]") ?: "[]")
+            } catch (_: Exception) {
+                JSONArray()
+            }
+            var matched = false
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("file_path") == filePath && !obj.optBoolean("extreme_sent", false)) {
+                    obj.put("extreme_sent", true)
+                    matched = true
+                    break
+                }
+            }
+            if (matched) {
+                prefs.edit().putString(KEY_PENDING_PHOTOS_JSON, arr.toString()).apply()
+            }
+            matched
         }
-        if (targets.isEmpty()) return 0
-
-        val b64 = buildTinyGrayscaleThumbnailBase64(photoFile) ?: return 0
-        val chunks = b64.chunked(EXTREME_CHUNK_LEN)
-        if (chunks.isEmpty() || chunks.size > MAX_EXTREME_CHUNKS) return 0
-
-        return try {
-            val smsManager: SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                context.getSystemService(SmsManager::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                SmsManager.getDefault()
-            }
-            val total = chunks.size
-            var sentTotal = 0
-            for (target in targets) {
-                chunks.forEachIndexed { idx, chunk ->
-                    val msg = "PF:${idx + 1}/$total:$chunk"
-                    smsManager.sendTextMessage(target, null, msg, null, null)
-                }
-                sentTotal += chunks.size
-            }
-            sentTotal
-        } catch (_: Exception) {
-            0
-        }
-    }
-
-    private fun scheduleExtremeOfflineFallback(
-        context: Context,
-        filePath: String,
-        replyTarget: String
-    ) {
-        val appCtx = context.applicationContext
-        Handler(Looper.getMainLooper()).postDelayed({
-            ioExecutor.execute {
-                val shouldSend: Boolean = synchronized(dbQueueLock) {
-                    if (hasInternetCapability(appCtx)) return@synchronized false
-                    val prefs = safePrefs(appCtx, DB_QUEUE_PREFS_NAME)
-                    val arr = try {
-                        JSONArray(prefs.getString(KEY_PENDING_PHOTOS_JSON, "[]") ?: "[]")
-                    } catch (_: Exception) {
-                        JSONArray()
-                    }
-                    var matched = false
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        if (obj.optString("file_path") == filePath && !obj.optBoolean("extreme_sent", false)) {
-                            obj.put("extreme_sent", true)
-                            matched = true
-                            break
-                        }
-                    }
-                    if (matched) {
-                        prefs.edit().putString(KEY_PENDING_PHOTOS_JSON, arr.toString()).apply()
-                    }
-                    matched
-                }
-                if (shouldSend && MainActivity.isExtremeOfflinePhotoSmsEnabled(appCtx)) {
-                    val sentChunks = sendExtremeOfflineChunks(appCtx, File(filePath), replyTarget)
-                    val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-                    val entry =
-                        "[$ts] PHOTO_FRONT_EXTREME_SMS [Chunks:$sentChunks | To:$replyTarget] (EXTREME_SMS)"
-                    MainActivity.appendPersistedLog(appCtx, entry)
-                    MainActivity.emitEvent(entry, "EXTREME_SMS")
-                }
-            }
-        }, EXTREME_OFFLINE_DELAY_MS)
     }
 
     fun flushPendingPhotos(context: Context): Int {
@@ -2246,6 +2170,8 @@ object LocationHelper {
                 val timestampIso = obj.optString("timestamp_iso", currentIsoTimestamp())
                 val replyTarget = obj.optString("reply_target", "ALL_TRUSTED").ifBlank { "ALL_TRUSTED" }
                 val boundEmail = obj.optString("bound_email", getLockedOwnerEmail(context))
+                val evType = obj.optString("event_type", "PHOTO_FRONT").ifBlank { "PHOTO_FRONT" }
+                val evReasonBase = obj.optString("event_reason", "Queued front photo uploaded")
                 val lat = if (obj.isNull("lat")) null else obj.optDouble("lat")
                 val lon = if (obj.isNull("lon")) null else obj.optDouble("lon")
                 val snap = TelemetrySnapshot(
@@ -2256,24 +2182,37 @@ object LocationHelper {
                     activeSimCount = obj.optInt("active_sim_count", 0)
                 )
 
-                val (ok, publicUrl) = uploadPhotoBytesToSupabase(context, file, objectPath)
+                val existingUrl = obj.optString("uploaded_url", "").trim()
+                val (ok, publicUrl) = if (existingUrl.isNotBlank()) {
+                    Pair(true, existingUrl)
+                } else {
+                    uploadPhotoBytesToSupabase(context, file, objectPath)
+                }
                 if (!ok) {
                     stopUploading = true
                     remaining.put(obj)
                     continue
                 }
+                if (existingUrl.isBlank()) {
+                    obj.put("uploaded_url", publicUrl)
+                }
 
                 val deviceId = getOrCreateImmutableDeviceId(context)
                 val dbOk = postEventWithSchemaFallback(
                     context = context,
-                    eventType = "PHOTO_FRONT",
-                    reason = "Queued front photo uploaded | View: $publicUrl",
+                    eventType = evType,
+                    reason = "$evReasonBase | View: $publicUrl",
                     snapshot = snap,
                     timestampIso = timestampIso,
                     boundEmailOverride = boundEmail.takeIf { it.isNotBlank() },
                     photoPath = objectPath,
                     photoUrl = publicUrl
                 )
+                if (!dbOk) {
+                    stopUploading = true
+                    remaining.put(obj)
+                    continue
+                }
                 val emailStatus = sendPhotoEmailNotification(
                     context = context,
                     boundEmail = boundEmail,
@@ -2304,7 +2243,7 @@ object LocationHelper {
                 MainActivity.emitEvent(entry, "PHOTO_SYNC")
             }
 
-            prefs.edit().putString(KEY_PENDING_PHOTOS_JSON, remaining.toString()).apply()
+            prefs.edit().putString(KEY_PENDING_PHOTOS_JSON, remaining.toString()).commit()
             return syncedCount
         }
     }
@@ -2325,13 +2264,16 @@ object LocationHelper {
         }.format(Date())
         val objectPath = "$deviceId/${stampSlug}_${UUID.randomUUID().toString().take(8)}.jpg"
 
+        val photoEventType = if (sourceLabel == "SMS_CMD") "SMS_PHOTO" else "PHOTO_FRONT"
+        val photoEventReason = "Front photo captured ($sourceLabel)"
+
         if (hasInternetCapability(context)) {
             val (uploadOk, publicUrl) = uploadPhotoBytesToSupabase(context, photoFile, objectPath)
             if (uploadOk) {
                 val dbOk = postEventWithSchemaFallback(
                     context = context,
-                    eventType = "PHOTO_FRONT",
-                    reason = "Front photo captured ($sourceLabel) | View: $publicUrl",
+                    eventType = photoEventType,
+                    reason = "$photoEventReason | View: $publicUrl",
                     snapshot = snapshot,
                     timestampIso = timestampIso,
                     photoPath = objectPath,
@@ -2339,11 +2281,13 @@ object LocationHelper {
                 )
                 if (!dbOk) {
                     enqueuePendingEvent(
-                        context,
-                        "PHOTO_FRONT",
-                        "Front photo captured ($sourceLabel) | View: $publicUrl",
-                        snapshot,
-                        timestampIso
+                        context = context,
+                        eventType = photoEventType,
+                        reason = "$photoEventReason | View: $publicUrl",
+                        snapshot = snapshot,
+                        timestampIso = timestampIso,
+                        photoPath = objectPath,
+                        photoUrl = publicUrl
                     )
                 }
                 val emailStatus = sendPhotoEmailNotification(
@@ -2385,11 +2329,13 @@ object LocationHelper {
             timestampIso = timestampIso,
             replyTarget = replyTarget,
             snapshot = snapshot,
-            boundEmail = boundEmail
+            boundEmail = boundEmail,
+            eventType = photoEventType,
+            eventReason = photoEventReason
         )
 
-        if (MainActivity.isExtremeOfflinePhotoSmsEnabled(context)) {
-            scheduleExtremeOfflineFallback(context, photoFile.absolutePath, replyTarget)
+        if (BuildConfig.IS_FULL_ADMIN && MainActivity.isExtremeOfflinePhotoSmsEnabled(context)) {
+            FlavorAdminBridge.scheduleExtremeOfflineFallback(context, photoFile.absolutePath, replyTarget)
         }
         return "QUEUED|Bat:$batLabel|SMS:${if (smsSent) "SENT" else "SKIPPED"}"
     }
